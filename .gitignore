@@ -1,3 +1,4 @@
 tools/_src/
 tools/_build/
 tools/node_modules/
+__pycache__/
