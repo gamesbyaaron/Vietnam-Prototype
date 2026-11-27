@@ -1,0 +1,59 @@
+# Builds the Android app on every push and publishes it as a "Latest build" release
+# with the APK attached, so it can be downloaded and installed straight from the phone.
+name: Android build
+
+on:
+  push:
+    branches: [main, 'ccr-**']
+    paths-ignore: ['**.md', 'tools/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pack the game into one file
+        run: python3 tools/build_standalone.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT="${GITHUB_SHA::7}"
+          APK="Masher-3D-${SHORT}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          cat > notes.md <<NOTES
+          Masher-3D build ${{ github.run_number }} from \`${GITHUB_REF_NAME}\` (${SHORT}).
+
+          **Install on Android:** download \`${APK}\` below on your phone and open it. If Android asks, allow your browser or Files app to install unknown apps. Updates install over the previous build.
+
+          Also attached: \`Masher-3D.html\`, the whole game in one file for any browser.
+          NOTES
+          gh release create "build-${{ github.run_number }}-${SHORT}" "$APK" dist/Masher-3D.html \
+            --title "Latest build (${SHORT})" --notes-file notes.md --target "$GITHUB_SHA" --latest

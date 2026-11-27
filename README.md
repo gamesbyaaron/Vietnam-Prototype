@@ -65,3 +65,8 @@ Code guidelines
 • Keep tunables in one CONFIG object at the top (speeds, damage, FOV, enemy stats, fog distance).
 • Keep the map as an editable 2D array literal near the top.
 • Keep logic in small, clearly named functions (castRays, updateEnemies, drawSprites, drawHUD) so fixes don't require re-reading the whole file.
+Play it
+
+• Android app: every push builds an APK and publishes it under Releases as "Latest build (commit)". On the phone, open the latest release, download the .apk and open it (allow installing unknown apps if asked). Each build installs over the last one.
+• Any browser: the same release has Masher-3D.html, the whole game in one file; it runs offline. dist/Masher-3D.html in the repo is the same file (rebuild with python3 tools/build_standalone.py).
+• The Android app is a thin full-screen WebView in android/ around that file. Builds are signed with android/prototype.keystore, a deliberately public prototype key. To sign with a private key instead, add the repo secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD (phones will need one uninstall when the key changes).
