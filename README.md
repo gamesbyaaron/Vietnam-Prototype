@@ -12,12 +12,12 @@ That's the only goal. If a feature doesn't help answer it, it's out of scope.
 
 Tech
 
-• One file: index.html with inline JS and canvas 2D. No build step, no dependencies, no frameworks.
-• Classic grid raycaster (DDA), 320×200 internal resolution scaled up, nearest-neighbor.
+• The game is index.html (inline JS, canvas 2D) plus the art/ folder. No build step to play, no dependencies, no frameworks. The art is made by the scripts in tools/ (see tools/README.md); you only run those to change the art.
+• Classic grid raycaster (DDA), 480×270 (16:9) internal resolution scaled up, nearest-neighbor. Walls can be taller than a tile (foliage 1.5, trunks 2.4) and foliage tops are see-through, so the jungle towers over you. This is drawing only: gameplay is still flat.
 • Primary target: phone browser (Android Chrome), landscape. Desktop is secondary, for testing only.
 • Hosted on GitHub Pages from this repo so it can be opened on the phone via URL.
 • Fullscreen + landscape lock on first tap (where the browser allows); show a "rotate your phone" overlay in portrait.
-• Must hold 60fps on a mid-range phone: low internal resolution, precomputed textures, no per-frame allocations.
+• Must hold 60fps on a mid-range phone: low internal resolution, 8-bit palette textures shaded through precomputed light tables (like Doom), no per-frame allocations. If a phone struggles, lower CONFIG.maxWallHits or CONFIG.decorDensity.
 
 Scope (v1, and the hard stop)
 
@@ -34,9 +34,14 @@ Scope (v1, and the hard stop)
 
 Art
 
-• Procedural textures generated in code: 2–3 foliage variants (leaf noise, vine streaks) so trails don't look like copy-pasted walls, plus tree bark, sandbags, and log bunker walls. Deep greens and browns, little sky.
-• Flat-color floor and ceiling: dark mud-brown ground, near-black green "canopy" ceiling (no visible sky; it should feel enclosed). No floor casting.
-• Simple procedural or blocky enemy sprites. I'll swap in my own PNGs later, so a sprite loader should accept /sprites/*.png if they're present.
+Target: Doom / Blood-era quality, made the way those games were made.
+• Walls and plants: CC0 photos (ambientCG, Poly Haven) cut up and layered by tools/build_textures.py. Four foliage wall variants with ragged see-through tops, mossy tree trunks, sandbags, log bunker walls, a bamboo door.
+• Trail decoration: ferns, broadleaf plants, grass tufts, bamboo clumps and hanging vines, placed along trail edges in code (non-blocking).
+• Enemy, M16, pickups and exit hatch: simple 3D models posed and rendered from 8 angles by tools/models.html, the way id photographed clay models. The soldier has idle, 4-frame walk, aim, fire, pain and a 4-frame death.
+• Everything shares one 255-colour palette and a warm, slightly faded colour grade so it reads as one world.
+• Lighting: distance fog to dark green, darker trails and brighter clearings, darker north/south faces, the muzzle flash lights up the jungle around you, and a vignette.
+• Flat-color floor and ceiling (dithered gradients): dark mud-brown ground, near-black green canopy. No floor casting.
+• To swap in your own art, run it through tools/convert.py (keeps the palette and style), or drop a PNG with the same name as a file in art/ into /sprites/ to override it at runtime.
 
 Feel targets
 

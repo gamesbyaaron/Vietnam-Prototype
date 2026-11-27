@@ -1,0 +1,7 @@
+{
+  "name": "masher3d-art-tools",
+  "private": true,
+  "description": "Renders the 3D-modelled sprites (enemy, M16, pickups, hatch) for Masher-3D.",
+  "scripts": { "render": "node render_models.js" },
+  "dependencies": { "three": "0.149.0" }
+}

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<!-- Masher-3D model studio. Builds simple 3D models with three.js, poses them and
+     renders sprite frames, the way id photographed clay models for Doom.
+     Driven by render_models.js (headless Chromium); can also be opened in a browser
+     through a local web server to look at the models:  python3 -m http.server -d tools -->
+<html><head><meta charset="utf-8"><title>Masher-3D model studio</title>
+<style>body{margin:0;background:#3a4a3a}canvas{display:block}</style></head>
+<body>
+<script src="node_modules/three/build/three.min.js"></script>
+<script>
+'use strict';
+const TH = THREE;
+const renderer = new TH.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
+renderer.outputEncoding = TH.sRGBEncoding;
+renderer.physicallyCorrectLights = false;
+document.body.appendChild(renderer.domElement);
+
+const loader = new TH.TextureLoader();
+function loadTex(url, rep) {
+  return new Promise((res, rej) => loader.load(url, t => {
+    t.wrapS = t.wrapT = TH.RepeatWrapping; t.encoding = TH.sRGBEncoding;
+    if (rep) t.repeat.set(rep[0], rep[1]);
+    t.anisotropy = 4; res(t);
+  }, undefined, rej));
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new TH.CanvasTexture(c); t.encoding = TH.sRGBEncoding; return t;
+}
+const M = (color, o) => new TH.MeshStandardMaterial(Object.assign({ color, roughness: 0.9, metalness: 0 }, o || {}));
+const box = (w, h, d, m) => new TH.Mesh(new TH.BoxGeometry(w, h, d), m);
+function cyl(r0, r1, len, m, seg) {         // hangs down from its origin along -Y
+  const g = new TH.CylinderGeometry(r0, r1, len, seg || 12); g.translate(0, -len / 2, 0); return new TH.Mesh(g, m);
+}
+function zcyl(r0, r1, len, m, seg) {        // centred, along Z
+  const g = new TH.CylinderGeometry(r0, r1, len, seg || 12); g.rotateX(Math.PI / 2); return new TH.Mesh(g, m);
+}
+function grp(parent, x, y, z) { const g = new TH.Group(); g.position.set(x || 0, y || 0, z || 0); if (parent) parent.add(g); return g; }
+function at(mesh, x, y, z, rx, ry, rz) { mesh.position.set(x, y, z); mesh.rotation.set(rx || 0, ry || 0, rz || 0); return mesh; }
+
+function lights(scene, keyDir) {
+  scene.add(new TH.HemisphereLight(0x8fae86, 0x2e2416, 0.42));
+  const key = new TH.DirectionalLight(0xfff0d8, 1.65); key.position.copy(keyDir || new TH.Vector3(-1.2, 2.2, 2.4)); scene.add(key);
+  const rim = new TH.DirectionalLight(0xb8e8b0, 0.8); rim.position.set(1.5, 1.2, -2); scene.add(rim);
+  const fill = new TH.DirectionalLight(0x8090a0, 0.25); fill.position.set(2, 0.3, 1); scene.add(fill);
+}
+
+let T = {};
+async function loadTextures() {
+  T.hes = await loadTex('_src/hessian_230_diff.jpg', [3, 3]);
+  T.hesFine = await loadTex('_src/hessian_230_diff.jpg', [6, 6]);
+  T.bamboo = await loadTex('_src/bamboo_wall_diff.jpg', [1, 1]);
+  T.planks = await loadTex('_src/beam_wall_01_diff.jpg', [1, 1]);
+  T.mud = await loadTex('_src/mud_forest_diff.jpg', [1, 1]);
+  T.wood = await loadTex('_src/bamboo_wall_diff.jpg', [0.3, 0.3]);
+}
+
+/* ======================= AK-47 (enemy rifle) ======================= */
+function buildAK() {
+  const g = new TH.Group();
+  const metal = M(0x2c2c2e, { metalness: 0.6, roughness: 0.45 }), wood = M(0x7a4020, { roughness: 0.55, map: T.wood });
+  g.add(at(box(0.05, 0.07, 0.30, metal), 0, 0, 0));                         // receiver
+  g.add(at(zcyl(0.011, 0.011, 0.44, metal), 0, 0.02, 0.36));                // barrel
+  g.add(at(zcyl(0.012, 0.012, 0.22, metal), 0, 0.045, 0.24));               // gas tube
+  g.add(at(box(0.056, 0.05, 0.17, wood), 0, 0.012, 0.24));                  // handguard
+  g.add(at(box(0.012, 0.05, 0.012, metal), 0, 0.06, 0.55));                 // front sight
+  const st = at(box(0.04, 0.10, 0.30, wood), 0, -0.04, -0.27, 0.22, 0, 0); g.add(st);   // stock
+  g.add(at(box(0.034, 0.09, 0.04, wood), 0, -0.07, -0.08, -0.35, 0, 0));    // pistol grip
+  for (let i = 0; i < 4; i++)                                                // curved magazine
+    g.add(at(box(0.03, 0.055, 0.06, metal), 0, -0.06 - i * 0.045, 0.06 + i * 0.022, -0.2 - i * 0.15, 0, 0));
+  g.userData = { grip: new TH.Vector3(0, -0.09, -0.08), fore: new TH.Vector3(0, -0.01, 0.24), muzzle: new TH.Vector3(0, 0.02, 0.59), butt: new TH.Vector3(0, -0.06, -0.42) };
+  return g;
+}
+
+/* ======================= VC rifleman ======================= */
+function buildVC() {
+  const cloth = M(0x131316, { map: T.hesFine, roughness: 1 });
+  const skin = M(0x8a5a36, { roughness: 0.6 });
+  const straw = M(0xcab77e, { map: T.bamboo, roughness: 0.85 });
+  const web = M(0x7f7552, { map: T.hes }), black = M(0x141414);
+  const V = { root: new TH.Group() };
+  V.pelvis = grp(V.root, 0, 0.84, 0);
+  V.pelvis.add(at(box(0.33, 0.17, 0.21, cloth), 0, 0, 0));
+  V.pelvis.add(at(box(0.35, 0.04, 0.23, web), 0, 0.07, 0));                  // belt
+  V.torso = grp(V.pelvis, 0, 0.07, 0);
+  const chest = new TH.Mesh(new TH.CapsuleGeometry(0.15, 0.24, 6, 12), cloth); chest.scale.set(1.25, 1, 0.78); V.torso.add(at(chest, 0, 0.25, 0));
+  V.torso.add(at(box(0.31, 0.15, 0.06, web), 0, 0.23, 0.11));                // chest rig
+  for (const x of [-0.09, 0, 0.09]) V.torso.add(at(box(0.075, 0.1, 0.045, web), x, 0.2, 0.15));
+  V.torso.add(at(box(0.05, 0.42, 0.02, web), 0.08, 0.32, 0.12, 0, 0, 0.55));  // strap
+  V.neck = grp(V.torso, 0, 0.47, 0);
+  V.neck.add(at(cyl(0.045, 0.05, 0.08, skin), 0, 0.06, 0));
+  V.head = grp(V.neck, 0, 0.05, 0);
+  const hd = new TH.Mesh(new TH.SphereGeometry(0.1, 16, 12), skin); hd.scale.set(0.88, 1.12, 0.98); V.head.add(at(hd, 0, 0.1, 0.01));
+  V.head.add(at(box(0.11, 0.025, 0.02, black), 0, 0.12, 0.095));            // eye shadow band
+  const hair = new TH.Mesh(new TH.SphereGeometry(0.104, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), black); hair.scale.set(0.9, 1.0, 1.0); V.head.add(at(hair, 0, 0.12, -0.005));
+  V.head.add(at(box(0.03, 0.04, 0.03, skin), 0, 0.085, 0.105));             // nose
+  const hat = new TH.Mesh(new TH.ConeGeometry(0.27, 0.14, 28, 1), straw); V.head.add(at(hat, 0, 0.255, 0));
+  V.head.add(at(new TH.Mesh(new TH.CylinderGeometry(0.27, 0.27, 0.008, 28), M(0x4e4228)), 0, 0.186, 0));
+  V.head.add(at(box(0.012, 0.13, 0.012, M(0x3a3020)), 0.085, 0.12, 0.02, 0, 0, 0.1));  // chin strap
+  function arm(side) {
+    const sh = grp(V.torso, side * 0.205, 0.41, 0);
+    sh.add(new TH.Mesh(new TH.SphereGeometry(0.06, 10, 8), cloth));
+    sh.add(cyl(0.056, 0.048, 0.29, cloth));
+    const el = grp(sh, 0, -0.29, 0);
+    el.add(cyl(0.047, 0.04, 0.25, cloth));
+    el.add(at(new TH.Mesh(new TH.SphereGeometry(0.042, 10, 8), skin), 0, -0.28, 0));
+    return { sh, el, a: 0.29, b: 0.28 };
+  }
+  function leg(side) {
+    const hp = grp(V.pelvis, side * 0.095, -0.04, 0);
+    hp.add(cyl(0.1, 0.085, 0.4, cloth));
+    const kn = grp(hp, 0, -0.4, 0);
+    kn.add(cyl(0.085, 0.072, 0.37, cloth));
+    const an = grp(kn, 0, -0.38, 0);
+    an.add(at(box(0.075, 0.05, 0.2, skin), 0, -0.02, 0.05));
+    an.add(at(box(0.09, 0.018, 0.25, black), 0, -0.05, 0.05));               // tire-tread sandal
+    return { hp, kn, an };
+  }
+  V.armR = arm(-1); V.armL = arm(1); V.legR = leg(-1); V.legL = leg(1);
+  V.rifle = buildAK(); V.torso.add(V.rifle);
+  V.dropped = buildAK(); V.dropped.rotation.set(0, 0.9, Math.PI / 2); V.dropped.position.set(-0.05, 0.03, 0.3); V.dropped.visible = false;
+  // muzzle flash: crossed star cards
+  const flashTex = canvasTex(128, 128, (g, w, h) => {
+    const rg = g.createRadialGradient(64, 64, 2, 64, 64, 60);
+    rg.addColorStop(0, 'rgba(255,255,235,1)'); rg.addColorStop(0.25, 'rgba(255,215,110,0.95)'); rg.addColorStop(1, 'rgba(255,120,20,0)');
+    g.fillStyle = rg; g.beginPath();
+    for (let i = 0; i < 16; i++) { const r = i % 2 ? 22 : 62, a = i / 16 * Math.PI * 2; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+    g.fill();
+  });
+  const fm = new TH.MeshBasicMaterial({ map: flashTex, transparent: true, depthWrite: false, side: TH.DoubleSide });
+  V.flash = new TH.Group();
+  for (let i = 0; i < 3; i++) { const p = new TH.Mesh(new TH.PlaneGeometry(0.42, 0.42), fm); p.rotation.set(0, i * Math.PI / 3, 0); V.flash.add(p); }
+  const fb = new TH.Mesh(new TH.PlaneGeometry(0.34, 0.34), fm); fb.rotation.x = -Math.PI / 2; V.flash.add(fb);
+  V.flash.position.copy(V.rifle.userData.muzzle).add(new TH.Vector3(0, 0, 0.13));
+  V.rifle.add(V.flash);
+  return V;
+}
+
+/* two-bone IK: point an arm at a world-space target with the elbow toward `pole` (torso space) */
+function reach(V, arm, target, pole) {
+  V.root.updateMatrixWorld(true);
+  const t = V.torso.worldToLocal(target.clone()).sub(arm.sh.position);
+  const a = arm.a, b = arm.b, d = Math.min(t.length(), a + b - 1e-3);
+  const tn = t.clone().normalize();
+  const alpha = Math.acos(TH.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+  const p = pole.clone().sub(tn.clone().multiplyScalar(pole.dot(tn))).normalize();
+  const u = tn.clone().multiplyScalar(Math.cos(alpha)).add(p.clone().multiplyScalar(Math.sin(alpha)));
+  const f = tn.clone().multiplyScalar(d).sub(u.clone().multiplyScalar(a)).normalize();
+  const Y = u.clone().negate();
+  let X = new TH.Vector3().crossVectors(u, f); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize();
+  const Z = new TH.Vector3().crossVectors(X, Y).normalize();
+  arm.sh.quaternion.setFromRotationMatrix(new TH.Matrix4().makeBasis(X, Y, Z));
+  const fl = f.clone().applyMatrix4(new TH.Matrix4().makeBasis(X, Y, Z).transpose());
+  arm.el.rotation.set(Math.atan2(-fl.z, -fl.y), 0, 0);
+}
+
+/* pose = {pelvisY, lean, twist, head, legs:[hipR,kneeR,hipL,kneeL], rifle:{p:[x,y,z], r:[x,y,z]}, flash, body:{rz, x, y}} */
+function applyPose(V, P) {
+  V.root.rotation.set(0, 0, 0); V.root.position.set(0, 0, 0);
+  V.pelvis.position.y = 0.84 + (P.pelvisY || 0);
+  V.torso.rotation.set(P.lean || 0, P.twist || 0, P.side || 0);
+  V.head.rotation.set(P.head || 0, P.headY || 0, 0);
+  const L = P.legs || [0, 0, 0, 0];
+  V.legR.hp.rotation.set(L[0], 0, 0.03); V.legR.kn.rotation.set(L[1], 0, 0); V.legR.an.rotation.set(-L[0] - L[1], 0, 0);
+  V.legL.hp.rotation.set(L[2], 0, -0.03); V.legL.kn.rotation.set(L[3], 0, 0); V.legL.an.rotation.set(-L[2] - L[3], 0, 0);
+  const R = P.rifle;
+  V.rifle.position.set(R.p[0], R.p[1], R.p[2]); V.rifle.rotation.set(R.r[0], R.r[1], R.r[2]);
+  V.flash.visible = !!P.flash;
+  V.rifle.visible = !P.dropRifle; V.dropped.visible = !!P.dropRifle;
+  if (P.body) { V.root.rotation.z = P.body.rz; V.root.position.set(P.body.x, P.body.y, 0); }
+  V.root.updateMatrixWorld(true);
+  const W = v => V.rifle.localToWorld(v.clone());
+  reach(V, V.armR, W(V.rifle.userData.grip), new TH.Vector3(-0.6, -1, -0.5));
+  reach(V, V.armL, W(V.rifle.userData.fore), new TH.Vector3(0.6, -1, -0.2));
+  if (P.dropArms) {                                   // death: arms flung loose
+    const k = P.dropArms;
+    V.armR.sh.rotation.set(-0.5 * k, 0.2, -0.35 - 0.3 * k); V.armR.el.rotation.set(-0.9 * k, 0, 0);
+    V.armL.sh.rotation.set(-0.2 * k, -0.2, 0.3 + 0.5 * k); V.armL.el.rotation.set(-0.5, 0, 0);
+  }
+}
+const LOW_READY = { p: [-0.02, 0.13, 0.26], r: [0.5, 0.75, 0.15] };
+const SHOULDERED = { p: [-0.13, 0.39, 0.42], r: [0.02, 0.03, 0] };
+const POSES = {
+  idle: { lean: 0.04, rifle: LOW_READY },
+  walk1: { lean: 0.12, pelvisY: -0.02, legs: [-0.45, 0.25, 0.3, 0.15], rifle: { p: [-0.02, 0.15, 0.27], r: [0.45, 0.7, 0.12] } },
+  walk2: { lean: 0.12, pelvisY: 0.0, legs: [-0.05, 0.1, 0.05, 0.55], rifle: { p: [-0.02, 0.16, 0.27], r: [0.47, 0.72, 0.15] } },
+  walk3: { lean: 0.12, pelvisY: -0.02, legs: [0.3, 0.15, -0.45, 0.25], rifle: { p: [-0.02, 0.15, 0.27], r: [0.45, 0.7, 0.18] } },
+  walk4: { lean: 0.12, pelvisY: 0.0, legs: [0.05, 0.55, -0.05, 0.1], rifle: { p: [-0.02, 0.16, 0.27], r: [0.47, 0.72, 0.15] } },
+  aim: { lean: 0.08, twist: 0.12, head: 0.12, headY: -0.12, legs: [-0.2, 0.25, 0.25, 0.1], rifle: SHOULDERED },
+  fire: { lean: 0.0, twist: 0.12, head: 0.08, headY: -0.12, legs: [-0.2, 0.25, 0.25, 0.1], rifle: { p: [-0.13, 0.41, 0.38], r: [-0.08, 0.03, 0] }, flash: true },
+  pain: { lean: -0.32, side: 0.12, head: -0.45, pelvisY: -0.04, legs: [-0.1, 0.35, 0.15, 0.2], rifle: { p: [0.02, 0.24, 0.24], r: [0.9, 0.8, 0.5] } },
+  death1: { lean: -0.4, head: -0.5, pelvisY: -0.12, legs: [-0.5, 0.9, -0.3, 0.8], rifle: { p: [0.1, 0.05, 0.35], r: [1.4, 0.9, 0.6] }, dropArms: 0.6 },
+  death2: { lean: -0.3, head: -0.3, pelvisY: -0.35, legs: [-1.1, 1.6, -0.9, 1.5], rifle: LOW_READY, dropRifle: true, dropArms: 0.8, body: { rz: 0.45, x: 0.05, y: 0 } },
+  death3: { lean: -0.2, head: -0.2, pelvisY: -0.3, legs: [-0.8, 1.1, -0.6, 0.9], rifle: LOW_READY, dropRifle: true, dropArms: 1.0, body: { rz: 1.05, x: 0.32, y: 0.03 } },
+  death4: { lean: 0.0, head: 0.2, pelvisY: -0.3, legs: [-0.3, 0.35, -0.1, 0.2], rifle: LOW_READY, dropRifle: true, dropArms: 1.2, body: { rz: 1.5, x: 0.78, y: 0.12 } }
+};
+
+/* ======================= render helpers ======================= */
+function snap(scene, cam, w, h) {
+  renderer.setSize(w, h, false); renderer.setPixelRatio(1);
+  renderer.render(scene, cam);
+  return renderer.domElement.toDataURL('image/png');
+}
+function orthoCam(width, height, camY, tilt) {
+  const c = new TH.OrthographicCamera(-width / 2, width / 2, height, 0, 0.1, 50);
+  c.position.set(0, camY, 10); c.rotation.x = -(tilt || 0);
+  return c;
+}
+
+async function renderEnemy(out) {
+  const scene = new TH.Scene(); lights(scene);
+  const V = buildVC(); scene.add(V.root); scene.add(V.dropped);
+  const cam = orthoCam(1.9, 1.9, 0, 0);
+  const holder = V.root;
+  for (const name of ['idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain']) {
+    for (let k = 0; k < 8; k++) {
+      applyPose(V, POSES[name]);
+      V.root.rotation.y = k * Math.PI / 4;
+      V.root.updateMatrixWorld(true);
+      out.push({ name: `enemy_${name}_${k}`, url: snap(scene, cam, 512, 512) });
+    }
+  }
+  for (const name of ['death1', 'death2', 'death3', 'death4']) {
+    applyPose(V, POSES[name]);
+    V.root.rotation.y = 0.35;                 // a little three-quarter so the fall reads
+    out.push({ name: `enemy_${name}`, url: snap(scene, cam, 512, 512) });
+  }
+}
+
+/* ======================= first-person M16A1 ======================= */
+function buildM16() {
+  const g = new TH.Group();
+  const blk = M(0x161616, { metalness: 0.2, roughness: 0.6 }), plas = M(0x0f0f0f, { roughness: 0.75 });
+  g.add(at(box(0.036, 0.052, 0.26, blk), 0, 0, 0));                         // upper receiver (muzzle is -Z)
+  g.add(at(box(0.034, 0.045, 0.2, blk), 0, -0.047, 0.02));                   // lower receiver
+  g.add(at(box(0.012, 0.035, 0.15, blk), 0, 0.055, 0.0));                    // carry handle
+  g.add(at(box(0.024, 0.012, 0.15, blk), 0, 0.075, 0.0));
+  g.add(at(box(0.02, 0.03, 0.03, blk), 0, 0.075, 0.065));                    // rear sight
+  const hg = new TH.Mesh(new TH.CylinderGeometry(0.034, 0.034, 0.3, 3), plas); // triangular handguard
+  hg.geometry.rotateX(Math.PI / 2); hg.rotation.z = Math.PI; g.add(at(hg, 0, 0.004, -0.28)); hg.rotation.z = Math.PI;
+  g.add(at(zcyl(0.024, 0.024, 0.02, blk), 0, 0.004, -0.125));                // delta ring
+  g.add(at(zcyl(0.009, 0.009, 0.23, blk), 0, 0.006, -0.54));                 // barrel
+  g.add(at(box(0.01, 0.075, 0.016, blk), 0, 0.04, -0.44));                   // front sight post
+  g.add(at(box(0.03, 0.012, 0.016, blk), 0, 0.006, -0.44));
+  g.add(at(zcyl(0.013, 0.012, 0.07, blk, 6), 0, 0.006, -0.68));              // three-prong flash hider
+  g.add(at(box(0.026, 0.12, 0.062, blk), 0, -0.12, -0.03, 0.05, 0, 0));      // 20-round magazine
+  g.add(at(box(0.03, 0.095, 0.036, plas), 0, -0.1, 0.1, 0.38, 0, 0));        // pistol grip
+  g.add(at(box(0.045, 0.075, 0.28, plas), 0, -0.025, 0.25, -0.05, 0, 0));    // fixed stock
+  g.add(at(zcyl(0.008, 0.008, 0.03, blk), 0.022, 0.012, 0.05));              // forward assist
+  g.userData = { muzzle: new TH.Vector3(0, 0.006, -0.73), grip: new TH.Vector3(0, -0.12, 0.11), fore: new TH.Vector3(0, -0.035, -0.3) };
+  return g;
+}
+function fpArm(side, len, sleeve, skin) {
+  const g = new TH.Group();
+  g.add(zcyl(0.05, 0.043, len, sleeve));
+  const hand = new TH.Mesh(new TH.SphereGeometry(0.045, 12, 10), skin); hand.scale.set(1, 0.85, 1.35);
+  g.add(at(hand, 0, 0, -len / 2 - 0.035));
+  g.add(at(box(0.075, 0.03, 0.05, skin), side * 0.01, -0.025, -len / 2 - 0.08));   // curled fingers
+  return g;
+}
+async function renderWeapon(out) {
+  const scene = new TH.Scene(); lights(scene, new TH.Vector3(-0.6, 1.5, 1.2));
+  const cam = new TH.PerspectiveCamera(42, 16 / 9, 0.01, 10);
+  const rig = new TH.Group(); scene.add(rig);
+  const gun = buildM16(); rig.add(gun);
+  const sleeve = M(0x4c5228, { map: T.hesFine, roughness: 1 }), skin = M(0xb98a62, { roughness: 0.6 });
+  const armR = fpArm(1, 0.5, sleeve, skin); gun.add(armR);
+  const armL = fpArm(-1, 0.6, sleeve, skin); gun.add(armL);
+  function aimArm(arm, hand, from, len) {          // hand at `hand`, forearm running back toward `from`
+    const dir = from.clone().normalize();
+    arm.position.copy(hand).add(dir.clone().multiplyScalar(len / 2 + 0.035));
+    rig.updateMatrixWorld(true);
+    arm.lookAt(gun.localToWorld(arm.position.clone().add(dir)));
+  }
+  // flash
+  const flashTex = canvasTex(128, 128, (g) => {
+    const rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    rg.addColorStop(0, 'rgba(255,255,240,1)'); rg.addColorStop(0.2, 'rgba(255,225,130,1)'); rg.addColorStop(0.6, 'rgba(255,150,40,0.6)'); rg.addColorStop(1, 'rgba(255,90,0,0)');
+    g.fillStyle = rg; g.beginPath();
+    for (let i = 0; i < 12; i++) { const r = i % 2 ? 20 : 64, a = i / 12 * Math.PI * 2 + 0.2; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+    g.fill();
+  });
+  const fm = new TH.MeshBasicMaterial({ map: flashTex, transparent: true, depthWrite: false, side: TH.DoubleSide });
+  const flash = new TH.Group();
+  const front = new TH.Mesh(new TH.PlaneGeometry(0.34, 0.34), fm); flash.add(front);
+  for (let i = 0; i < 2; i++) { const p = new TH.Mesh(new TH.PlaneGeometry(0.1, 0.4), fm); p.rotation.set(Math.PI / 2, 0, i * Math.PI / 2); flash.add(p); }
+  flash.position.copy(gun.userData.muzzle).add(new TH.Vector3(0, 0, -0.06)); gun.add(flash);
+  function place(kick) {
+    rig.position.set(0.075, -0.13 + kick * 0.01, -0.4 + kick * 0.035);
+    rig.rotation.set(0.07 + kick * 0.05, 0.07, -0.04);
+    aimArm(armR, gun.userData.grip, new TH.Vector3(0.35, -0.75, 0.6), 0.5);
+    aimArm(armL, gun.userData.fore, new TH.Vector3(-0.55, -0.8, 0.45), 0.6);
+  }
+  place(0); flash.visible = false;
+  out.push({ name: 'weapon_idle', url: snap(scene, cam, 960, 540) });
+  place(1); flash.visible = true;
+  out.push({ name: 'weapon_fire', url: snap(scene, cam, 960, 540) });
+}
+
+/* ======================= pickups + exit hatch ======================= */
+async function renderProps(out) {
+  // medkit: olive canvas aid bag with a white field and red cross
+  {
+    const scene = new TH.Scene(); lights(scene);
+    const face = canvasTex(256, 160, (g, w, h) => {
+      g.fillStyle = '#56582f'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#e8e4d4'; g.fillRect(78, 30, 100, 100);
+      g.fillStyle = '#b0161a'; g.fillRect(114, 40, 28, 80); g.fillRect(88, 66, 80, 28);
+    });
+    const canvas = M(0x6a6b3c, { map: T.hes, roughness: 1 });
+    const front = M(0xffffff, { map: face, roughness: 1 });
+    const mats = [canvas, canvas, canvas, canvas, front, canvas];
+    const bag = new TH.Mesh(new TH.BoxGeometry(0.34, 0.22, 0.14, 1, 1, 1), mats); bag.position.y = 0.11; scene.add(bag);
+    scene.add(at(box(0.36, 0.06, 0.16, canvas), 0, 0.2, 0));
+    scene.add(at(box(0.05, 0.08, 0.02, M(0x3c3d22)), 0, 0.17, 0.08));
+    const cam = orthoCam(0.6, 0.6, -0.06, 0.32); cam.position.y = 3.2; cam.lookAt(0, 0.13, 0); cam.top = 0.33; cam.bottom = -0.27; cam.updateProjectionMatrix();
+    out.push({ name: 'pickup_health', url: snap(scene, cam, 256, 256) });
+  }
+  // M2A1 ammo can with yellow stencil
+  {
+    const scene = new TH.Scene(); lights(scene);
+    const side = canvasTex(256, 160, (g, w, h) => {
+      g.fillStyle = '#4a5230'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#e0c84a'; g.font = 'bold 26px monospace'; g.textAlign = 'center';
+      g.fillText('CTG 5.56MM', w / 2, 66); g.font = 'bold 20px monospace'; g.fillText('BALL M193', w / 2, 96); g.fillText('840 RDS', w / 2, 122);
+    });
+    const od = M(0x4a5230, { roughness: 0.6, metalness: 0.3 }), lbl = M(0xffffff, { map: side, roughness: 0.6, metalness: 0.2 });
+    const can = new TH.Mesh(new TH.BoxGeometry(0.3, 0.19, 0.15), [od, od, od, od, lbl, od]); can.position.y = 0.095; scene.add(can);
+    scene.add(at(box(0.31, 0.025, 0.16, od), 0, 0.2, 0));                    // lid
+    scene.add(at(box(0.04, 0.035, 0.18, od), -0.15, 0.17, 0));                // latch
+    const handle = new TH.Mesh(new TH.TorusGeometry(0.05, 0.008, 6, 12, Math.PI), M(0x333528, { metalness: 0.5 })); scene.add(at(handle, 0, 0.215, 0));
+    const cam = orthoCam(0.6, 0.6, 0, 0.3); cam.position.y = 3.2; cam.lookAt(0, 0.12, 0); cam.top = 0.33; cam.bottom = -0.27; cam.updateProjectionMatrix();
+    out.push({ name: 'pickup_ammo', url: snap(scene, cam, 256, 256) });
+  }
+  // tunnel hatch: plank trapdoor in a mud ring, bamboo marker pole with yellow rag
+  {
+    const scene = new TH.Scene(); lights(scene);
+    const mud = new TH.Mesh(new TH.CircleGeometry(0.75, 32), M(0x8a7050, { map: T.mud })); mud.rotation.x = -Math.PI / 2; mud.position.y = 0.005; scene.add(mud);
+    const lid = new TH.Mesh(new TH.BoxGeometry(0.8, 0.06, 0.8), M(0x9a8060, { map: T.planks })); lid.position.y = 0.035; lid.rotation.y = 0.25; scene.add(lid);
+    scene.add(at(box(0.84, 0.04, 0.06, M(0x3a2c1c)), 0, 0.07, 0.25, 0, 0.25, 0));
+    scene.add(at(box(0.84, 0.04, 0.06, M(0x3a2c1c)), 0, 0.07, -0.25, 0, 0.25, 0));
+    const rope = new TH.Mesh(new TH.TorusGeometry(0.07, 0.012, 6, 14), M(0xb09a6a)); rope.rotation.x = -Math.PI / 2; scene.add(at(rope, 0.1, 0.075, 0.12, -Math.PI / 2));
+    const pole = cyl(0.025, 0.03, 1.4, M(0x9a9050, { map: T.bamboo })); scene.add(at(pole, -0.5, 1.4, -0.15));
+    const flagG = new TH.PlaneGeometry(0.38, 0.22, 8, 2);
+    const pos = flagG.attributes.position; for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) + 0.19) * 9) * 0.03);
+    flagG.computeVertexNormals();
+    const flag = new TH.Mesh(flagG, M(0xd8b830, { side: TH.DoubleSide, map: T.hes })); scene.add(at(flag, -0.3, 1.27, -0.15));
+    const cam = orthoCam(1.6, 1.6, 0, 0.3); cam.position.y = 3.4; cam.lookAt(0, 0.6, 0); cam.top = 0.95; cam.bottom = -0.65; cam.updateProjectionMatrix();
+    out.push({ name: 'prop_hatch', url: snap(scene, cam, 512, 512) });
+  }
+}
+
+window.renderAll = async function () {
+  await loadTextures();
+  const out = [];
+  await renderEnemy(out);
+  await renderWeapon(out);
+  await renderProps(out);
+  return out;
+};
+window.studioReady = true;
+</script>
+</body></html>

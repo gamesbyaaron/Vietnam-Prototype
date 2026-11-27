@@ -1,0 +1,24 @@
+{
+  "_note": "Every source photo used by the art pipeline. All are CC0 (public domain). tools/fetch_sources.py downloads them into tools/_src/ (not committed).",
+  "ambientcg": {
+    "LeafSet004": "dark green heart leaves (foliage walls)",
+    "LeafSet018": "broad green leaves (foliage walls, plants)",
+    "LeafSet019": "fern-like fronds (ferns, foliage walls)",
+    "LeafSet022": "long leaves (foliage walls, palm clumps)",
+    "LeafSet023": "heart leaves (foliage walls)",
+    "LeafSet024": "small green leaves (foliage walls)",
+    "LeafSet025": "palmate leaves (foliage walls, plants)",
+    "LeafSet029": "large ivy leaves (vines, trunks)",
+    "Foliage001": "grass blades (tufts, vines)",
+    "Foliage006": "long grass strands (tufts)",
+    "Bark016": "mossy bark (tree trunks)",
+    "Bamboo002C": "old bamboo (bamboo clumps)"
+  },
+  "polyhaven": {
+    "beam_wall_01": "stacked logs (log bunker walls)",
+    "hessian_230": "burlap sacking (sandbags)",
+    "bamboo_wall": "brown bamboo slats (bunker doors)",
+    "jolcham_oak_bark_01": "dark mossy bark (trunk variant)",
+    "mud_forest": "forest mud (hatch surround)"
+  }
+}

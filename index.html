@@ -4,24 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Masher-3D (Prototype) - Vietnam 1966</title>
+<title>Masher-3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Stardos+Stencil:wght@700&display=swap">
 <style>
+  :root{color-scheme:dark;background:#000}
   html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;
     -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
-    font-family:monospace;color:#fff}
+    font-family:'Stardos Stencil',monospace;color:#fff}
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none}
-  #c{width:min(100vw,160vh);height:auto;aspect-ratio:8/5;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
+  #c{width:min(100vw,177.78vh);height:auto;aspect-ratio:16/9;max-width:100%;image-rendering:pixelated;image-rendering:crisp-edges;background:#000}
   .ctl{position:fixed;display:none;border-radius:50%;touch-action:none;box-sizing:border-box;
-    background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);
-    align-items:center;justify-content:center;font-weight:bold;font-size:3.2vmin;color:rgba(255,255,255,.75)}
+    background:rgba(230,220,170,.08);border:2px solid rgba(230,220,170,.35);
+    align-items:center;justify-content:center;font-weight:bold;font-size:3.4vmin;color:rgba(240,230,190,.8)}
   body.touch .ctl{display:flex}
-  #fire{right:5vmin;bottom:7vmin;width:25vmin;height:25vmin;background:rgba(210,50,30,.30)}
-  #use{right:33vmin;bottom:8vmin;width:15vmin;height:15vmin}
-  #fire.on,#use.on{background:rgba(255,255,255,.35)}
+  #fire{right:calc(5vmin + env(safe-area-inset-right,0px));bottom:calc(7vmin + env(safe-area-inset-bottom,0px));width:25vmin;height:25vmin;background:rgba(190,60,30,.28)}
+  #use{right:calc(33vmin + env(safe-area-inset-right,0px));bottom:calc(8vmin + env(safe-area-inset-bottom,0px));width:15vmin;height:15vmin}
+  #fire.on,#use.on{background:rgba(240,230,190,.35)}
   #joy{display:none;left:0;top:0;width:28vmin;height:28vmin;transform:translate(-50%,-50%);pointer-events:none}
-  #knob{width:12vmin;height:12vmin;border-radius:50%;background:rgba(255,255,255,.35)}
+  #knob{width:12vmin;height:12vmin;border-radius:50%;background:rgba(240,230,190,.35)}
   #rotate{position:fixed;inset:0;background:#050a06;display:none;flex-direction:column;align-items:center;
-    justify-content:center;text-align:center;font-size:5vw;z-index:10;color:#9c9}
+    justify-content:center;text-align:center;font-size:5vw;z-index:10;color:#b8c890}
   #rotate div{font-size:14vw}
 </style>
 </head>
@@ -38,12 +42,15 @@
    MASHER-3D (PROTOTYPE) - Vietnam 1966 jungle raycaster
    One question: does fast, flat boomer-shooter movement and combat read
    well in a jungle/Vietnam setting?
+   Art lives in art/ (built by tools/, see tools/README.md). Drop a PNG with
+   the same name into sprites/ to override any of it at runtime.
    ===================================================================== */
 
 /* ---------- CONFIG: every tunable lives here ---------- */
 const CONFIG = {
-  W: 320, H: 200,            // internal resolution
+  W: 480, H: 270,            // internal resolution (16:9)
   fov: 66,                   // horizontal FOV, degrees
+  eyeHeight: 0.55,           // camera height in tiles (walls: foliage 1.5, trunks 2.4, camp 1.0)
 
   // player
   moveSpeed: 4.6,            // tiles / second (Wolf3D ~ 3.5)
@@ -61,6 +68,7 @@ const CONFIG = {
   damage: 25,
   spread: 0.012,             // rad of random aim error
   flashTime: 0.06,
+  flashLight: 0.7,           // how much the muzzle flash lights up nearby jungle
   noiseRadius: 11,           // gunfire wakes idle enemies within this many tiles
 
   // pickups
@@ -83,22 +91,28 @@ const CONFIG = {
     minAccuracy: 0.12,
     damageMin: 6, damageMax: 13,
     groupAlertRadius: 7,     // an enemy that opens fire wakes nearby friends
-    painTime: 0.22,
-    corpseSink: 0.0
+    painTime: 0.22
   },
 
   // look
   fogStart: 0.8,             // tiles
-  fogDist: 7.0,              // tiles: fully fogged beyond this
-  fogPower: 1.25,
+  fogDist: 7.5,              // tiles: fully fogged beyond this
+  fogPower: 1.2,
   fogColor: [10, 24, 13],
+  ceilColor: [5, 11, 7],     // canopy straight overhead
+  floorColor: [52, 36, 22],  // mud at your feet
+  trailLight: 0.62,          // light level on narrow trails ...
+  clearingLight: 1.15,       // ... and in open clearings (sun through the canopy)
+  sideShade: 0.8,            // walls facing north/south are a bit darker
+  maxWallHits: 4,            // see-through foliage tops: walls drawn per screen column
+  decorDensity: 1.0,         // ferns, grass, vines, bamboo (0 = none)
 
   doorSpeed: 2.2,            // open fraction / s
   doorHold: 2.5              // s a door stays open after someone leaves
 };
 
 /* ---------- MAP: 32x32, hand-editable ----------
-   #  dense foliage (3 variants picked per tile)   T  tree trunk / landmark
+   #  dense foliage (4 variants picked per tile)   T  tree trunk / landmark
    S  sandbag (camp perimeter)                      L  log bunker wall
    D  sliding door                                   X  exit tunnel hatch (walkable, ends level)
    .  trail / clearing floor                          P  player start
@@ -139,29 +153,31 @@ const MAP = [
 ];
 
 /* ====================== setup ====================== */
-const W = CONFIG.W, H = CONFIG.H, HALF = H / 2;
+const W = CONFIG.W, H = CONFIG.H, HALF = H / 2, EYE = CONFIG.eyeHeight;
 const cv = document.getElementById('c');
 cv.width = W; cv.height = H;
 const ctx = cv.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 const img = ctx.createImageData(W, H);
 const buf = new Uint32Array(img.data.buffer);
-const bg = new Uint32Array(W * H);       // pre-fogged floor/ceiling
-const zBuf = new Float32Array(W);
+const bg = new Uint32Array(W * H);
 const MW = MAP[0].length, MH = MAP.length;
 const planeLen = Math.tan(CONFIG.fov * Math.PI / 360);
+const PROJ = (W / 2) / planeLen;           // screen pixels per tile at distance 1
 const FOG = CONFIG.fogColor;
+const MAXH = CONFIG.maxWallHits;
+const colD = new Float32Array(W * MAXH), colCover = new Float32Array(W * MAXH), colN = new Uint8Array(W);
 
-const grid = new Uint8Array(MW * MH);    // 0 open, 1 wall, 2 door
-const texGrid = new Uint8Array(MW * MH);
+const grid = new Uint8Array(MW * MH);       // 0 open, 1 wall, 2 door
+const wallTex = new Array(MW * MH).fill(null);
 const doorAt = new Array(MW * MH).fill(null);
-let doors = [], enemies = [], pickups = [];
+const light = new Float32Array(MW * MH);
+let doors = [], enemies = [], pickups = [], decor = [];
 let exitTile = { x: 0, y: 0 }, startPos = { x: 2.5, y: 2.5 };
 const player = { x: 2.5, y: 2.5, a: 0, health: 100, ammo: 60 };
-const game = { state: 'title', t: 0, kills: 0, total: 0, time: 0 };
-const fx = { hurt: 0, pickup: 0, flash: 0, recoil: 0, bob: 0, fireCd: 0, noClick: 0 };
+const game = { state: 'loading', t: 0, kills: 0, total: 0, time: 0, error: '' };
+const fx = { hurt: 0, pickup: 0, flash: 0, recoil: 0, bob: 0, moving: 0, sway: 0, fireCd: 0 };
 
-function rgb(r, g, b) { return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0; }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function mulberry(a) {
   return function () {
@@ -176,205 +192,167 @@ function fogF(d) {
   return f <= 0 ? 0 : f >= 1 ? 1 : Math.pow(f, CONFIG.fogPower);
 }
 
-/* ====================== procedural textures ====================== */
-const TEX = { FOL0: 0, FOL1: 1, FOL2: 2, BARK: 3, SAND: 4, LOG: 5, DOOR: 6 };
-const textures = [];
+/* ====================== art loading (palette + light tables) ======================
+   Every image is converted to 8-bit palette indices, stored column by column.
+   Shading goes through colour maps, like Doom: cmap[light][fog][index] -> RGBA.   */
+const TRANSPARENT = 255;
+const LIGHTS = 24, FOGS = 32, MAXLIGHT = 1.8;
+let palR, palG, palB, cmap, palKey = new Map();
+const ART = { walls: {}, deco: {}, sprites: {}, enemyFrames: [], deathFrames: [], weapon: {} };
+let manifest = null;
 
-function genFoliage(v) {
-  const r = mulberry(100 + v * 77), t = new Uint32Array(4096);
-  const base = [[16, 46, 18], [12, 38, 22], [24, 50, 14]][v];
-  for (let i = 0; i < 4096; i++) {
-    const n = (r() * 16) | 0;
-    t[i] = rgb(base[0] + (n >> 1), base[1] + n, base[2] + (n >> 1));
-  }
-  for (let k = 0; k < 300; k++) {                       // leaf blobs
-    const cx = (r() * 64) | 0, cy = (r() * 64) | 0, rx = 2 + (r() * 4) | 0, ry = 1 + (r() * 3) | 0;
-    const light = r(), gC = (35 + light * 95) | 0;
-    const col = rgb((12 + light * 40) | 0, gC, (8 + light * 30) | 0);
-    for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++)
-      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1) t[((cy + dy) & 63) * 64 + ((cx + dx) & 63)] = col;
-  }
-  for (let k = 0; k < 6; k++) {                         // vine streaks
-    let x = (r() * 64) | 0; const w = r() * 6, len = 20 + (r() * 44) | 0, y0 = (r() * 64) | 0;
-    for (let i = 0; i < len; i++) {
-      x += Math.sin(i * 0.3 + w) * 0.6;
-      const px = (Math.round(x)) & 63, py = (y0 + i) & 63;
-      t[py * 64 + px] = rgb(70 + ((r() * 25) | 0), 78 + ((r() * 25) | 0), 30);
+function buildColormaps(pal) {
+  palR = new Uint8Array(256); palG = new Uint8Array(256); palB = new Uint8Array(256);
+  pal.forEach((c, i) => { palR[i] = c[0]; palG[i] = c[1]; palB[i] = c[2]; palKey.set((c[0] << 16) | (c[1] << 8) | c[2], i); });
+  cmap = new Uint32Array(LIGHTS * FOGS * 256);
+  for (let l = 0; l < LIGHTS; l++) for (let f = 0; f < FOGS; f++) {
+    const b = l / (LIGHTS - 1) * MAXLIGHT, k = f / (FOGS - 1), base = (l * FOGS + f) << 8;
+    for (let i = 0; i < 256; i++) {
+      const r = clamp(palR[i] * b, 0, 255), g = clamp(palG[i] * b, 0, 255), bl = clamp(palB[i] * b, 0, 255);
+      cmap[base | i] = (0xFF000000 | ((bl + (FOG[2] - bl) * k) << 16) | ((g + (FOG[1] - g) * k) << 8) | (r + (FOG[0] - r) * k)) >>> 0;
     }
   }
-  return t;
 }
-function genBark() {
-  const r = mulberry(555), t = new Uint32Array(4096), col = [];
-  let v = 0.5; for (let x = 0; x < 64; x++) { v = clamp(v + (r() - 0.5) * 0.5, 0, 1); col.push(v); }
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const s = 0.55 + col[x] * 0.7 + (r() - 0.5) * 0.18;
-    t[y * 64 + x] = rgb(clamp(74 * s, 0, 255) | 0, clamp(50 * s, 0, 255) | 0, clamp(30 * s, 0, 255) | 0);
-  }
-  for (let k = 0; k < 5; k++) {                         // knots
-    const cx = (r() * 64) | 0, cy = (r() * 64) | 0;
-    for (let dy = -3; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++)
-      if (dx * dx / 4 + dy * dy / 9 <= 1) t[((cy + dy) & 63) * 64 + ((cx + dx) & 63)] = rgb(30, 20, 12);
-  }
-  return t;
+function shadeBase(bright, d) {           // -> offset into cmap for this light level and distance
+  const l = clamp((bright / MAXLIGHT * (LIGHTS - 1) + 0.5) | 0, 0, LIGHTS - 1);
+  const f = clamp((fogF(d) * (FOGS - 1) + 0.5) | 0, 0, FOGS - 1);
+  return (l * FOGS + f) << 8;
 }
-function genSand() {
-  const r = mulberry(777), t = new Uint32Array(4096);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const row = (y / 8) | 0, bx = (x + (row & 1) * 8) % 16, by = y % 8;
-    if (bx === 0 || by === 0) { t[y * 64 + x] = rgb(52, 42, 26); continue; }
-    const s = 0.8 + 0.3 * Math.sin(by / 8 * Math.PI) + (r() - 0.5) * 0.18 - (bx > 13 ? 0.15 : 0);
-    t[y * 64 + x] = rgb(clamp(150 * s, 0, 255) | 0, clamp(128 * s, 0, 255) | 0, clamp(80 * s, 0, 255) | 0);
-  }
-  return t;
+const nearCache = new Map();
+function palIndex(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let i = palKey.get(key); if (i !== undefined) return i;
+  i = nearCache.get(key); if (i !== undefined) return i;
+  let best = 0, bd = 1e9;
+  for (let k = 0; k < 255; k++) { const dr = palR[k] - r, dg = palG[k] - g, db = palB[k] - b, d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; best = k; } }
+  nearCache.set(key, best); return best;
 }
-function genLog() {
-  const r = mulberry(888), t = new Uint32Array(4096);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const by = y % 8;
-    if (by === 0) { t[y * 64 + x] = rgb(28, 18, 10); continue; }
-    let s = 0.55 + 0.55 * Math.sin((by + 0.5) / 8 * Math.PI) + (r() - 0.5) * 0.14 + Math.sin(x * 0.7 + (y >> 3) * 2) * 0.06;
-    let c = [96, 62, 34];
-    if (x % 32 >= 14 && x % 32 <= 17) { c = [58, 46, 28]; s *= 0.9; }   // rope lashing
-    t[y * 64 + x] = rgb(clamp(c[0] * s, 0, 255) | 0, clamp(c[1] * s, 0, 255) | 0, clamp(c[2] * s, 0, 255) | 0);
-  }
-  return t;
+function loadImage(url) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('missing ' + url)); im.src = url; });
 }
-function genDoor() {
-  const r = mulberry(999), t = new Uint32Array(4096);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const bx = x % 8;
-    let s = 0.7 + (r() - 0.5) * 0.15 + (bx === 0 ? -0.45 : 0) + Math.sin(y * 0.4 + (x >> 3) * 3) * 0.05;
-    let c = [112, 80, 46];
-    if ((y >= 12 && y < 16) || (y >= 48 && y < 52)) { c = [84, 88, 82]; s = 0.8 + (r() - 0.5) * 0.1; if (x % 8 === 4) s = 1.2; }
-    t[y * 64 + x] = rgb(clamp(c[0] * s, 0, 255) | 0, clamp(c[1] * s, 0, 255) | 0, clamp(c[2] * s, 0, 255) | 0);
-  }
-  return t;
-}
-function buildTextures() {
-  textures[TEX.FOL0] = genFoliage(0); textures[TEX.FOL1] = genFoliage(1); textures[TEX.FOL2] = genFoliage(2);
-  textures[TEX.BARK] = genBark(); textures[TEX.SAND] = genSand(); textures[TEX.LOG] = genLog(); textures[TEX.DOOR] = genDoor();
-}
-
-/* ====================== procedural sprites (64x64) ====================== */
-const sprites = {};
-function makeSprite(fn) {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
+function indexImage(im, sx, sy, w, h) {   // -> {w, h, data: column-major palette indices, solidFrom}
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
-  fn(g);
-  return new Uint32Array(g.getImageData(0, 0, 64, 64).data.buffer.slice(0));
-}
-function drawVC(g, o) {
-  const R = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-  const l = o.leg || 0;
-  // legs
-  R('#232018', 22, 46, 8, l === 1 ? 11 : 16); R('#232018', 34, 46, 8, l === 2 ? 11 : 16);
-  R('#111', 21, l === 1 ? 57 : 62, 10, 2); R('#111', 33, l === 2 ? 57 : 62, 10, 2);
-  // torso
-  R('#1b1e18', 20, 26, 24, 21); R('#2b2f25', 22, 28, 4, 16); R('#2b2f25', 36, 30, 3, 14);
-  R('#4a3b22', 20, 40, 24, 3); R('#5d4a2a', 22, 36, 5, 5); R('#5d4a2a', 37, 36, 5, 5);
-  // head + conical hat
-  R('#c59a6a', 26, 17, 12, 10); R('#171717', 28, 20, 2, 2); R('#171717', 34, 20, 2, 2); R('#6b3a2a', 29, 24, 6, 1);
-  g.fillStyle = '#b99a5a'; g.beginPath(); g.moveTo(32, 2); g.lineTo(14, 17); g.lineTo(50, 17); g.closePath(); g.fill();
-  R('#8a6e3a', 14, 16, 36, 2); R('#a28648', 26, 8, 3, 6);
-  // rifle + arms
-  if (o.shoot) {
-    R('#222', 29, 30, 6, 12); R('#6b4423', 28, 38, 8, 8); R('#1b1e18', 17, 28, 9, 10); R('#1b1e18', 38, 28, 9, 10);
-    if (o.flash) {
-      g.fillStyle = '#ffe27a'; g.beginPath();
-      g.moveTo(32, 20); g.lineTo(36, 28); g.lineTo(46, 26); g.lineTo(38, 33); g.lineTo(44, 42);
-      g.lineTo(32, 36); g.lineTo(20, 42); g.lineTo(26, 33); g.lineTo(18, 26); g.lineTo(28, 28); g.closePath(); g.fill();
-      R('#fff6cf', 29, 28, 6, 6);
+  g.drawImage(im, sx, sy, w, h, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data;
+  const data = new Uint8Array(w * h), solidFrom = new Uint16Array(w);
+  for (let x = 0; x < w; x++) {
+    let sf = h;
+    for (let y = h - 1; y >= 0; y--) {
+      const o = (y * w + x) * 4;
+      const idx = px[o + 3] < 128 ? TRANSPARENT : palIndex(px[o], px[o + 1], px[o + 2]);
+      data[x * h + y] = idx;
+      if (idx !== TRANSPARENT && sf === y + 1) sf = y;      // first row of the unbroken solid run at the bottom
     }
-  } else {
-    R('#6b4423', 12, 36, 12, 5); R('#222', 24, 37, 28, 3); R('#1b1e18', 15, 30, 8, 9); R('#1b1e18', 40, 32, 8, 8);
-    R('#c59a6a', 14, 38, 5, 4);
+    solidFrom[x] = sf;
   }
-  if (o.pain) {
-    g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,70,40,0.55)'; g.fillRect(0, 0, 64, 64);
-    g.globalCompositeOperation = 'source-over';
+  return { w, h, data, solidFrom };
+}
+async function loadArtImage(file) {      // sprites/<file> overrides art/<file>
+  try { return await loadImage('sprites/' + file); } catch (e) { return loadImage('art/' + file); }
+}
+async function loadArt() {
+  manifest = await (await fetch('art/manifest.json')).json();
+  buildColormaps(manifest.palette);
+  const ppt = manifest.ppt;
+  const jobs = [];
+  for (const [k, w] of Object.entries(manifest.walls)) {
+    ART.walls[k] = [];
+    w.files.forEach((f, i) => jobs.push(loadArtImage(f).then(im => { const t = indexImage(im, 0, 0, im.width, im.height); t.hw = w.height; t.ppt = t.w; ART.walls[k][i] = t; })));
   }
-}
-function buildSprites() {
-  sprites.enemy_idle = makeSprite(g => drawVC(g, { leg: 0 }));
-  sprites.enemy_walk1 = makeSprite(g => drawVC(g, { leg: 1 }));
-  sprites.enemy_walk2 = makeSprite(g => drawVC(g, { leg: 2 }));
-  sprites.enemy_shoot = makeSprite(g => drawVC(g, { shoot: true, flash: true }));
-  sprites.enemy_aim = makeSprite(g => drawVC(g, { shoot: true }));
-  sprites.enemy_pain = makeSprite(g => drawVC(g, { leg: 0, pain: true }));
-  sprites.enemy_dead = makeSprite(g => {
-    g.fillStyle = '#1b1e18'; g.fillRect(6, 50, 40, 8);
-    g.fillStyle = '#232018'; g.fillRect(40, 51, 18, 6);
-    g.fillStyle = '#c59a6a'; g.fillRect(2, 49, 8, 8);
-    g.fillStyle = '#b99a5a'; g.beginPath(); g.moveTo(8, 44); g.lineTo(0, 52); g.lineTo(16, 52); g.closePath(); g.fill();
-    g.fillStyle = '#6b4423'; g.fillRect(14, 58, 26, 3); g.fillStyle = '#222'; g.fillRect(38, 58, 18, 2);
-    g.fillStyle = '#7a1010'; g.fillRect(20, 56, 10, 2);
-  });
-  sprites.health = makeSprite(g => {
-    g.fillStyle = '#d8d8cc'; g.fillRect(10, 28, 44, 30); g.fillStyle = '#9c9c90'; g.fillRect(10, 54, 44, 4);
-    g.fillStyle = '#c01818'; g.fillRect(28, 32, 8, 22); g.fillRect(21, 39, 22, 8);
-  });
-  sprites.ammo = makeSprite(g => {
-    g.fillStyle = '#4a5a2a'; g.fillRect(8, 30, 48, 28); g.fillStyle = '#323f1c'; g.fillRect(8, 54, 48, 4);
-    g.fillStyle = '#d8b838'; g.fillRect(8, 38, 48, 4);
-    g.fillStyle = '#c9a23a'; for (let i = 0; i < 5; i++) g.fillRect(13 + i * 9, 44, 4, 8);
-  });
-  sprites.hatch = makeSprite(g => {
-    g.fillStyle = '#1b1f1a'; g.beginPath(); g.ellipse(32, 56, 28, 7, 0, 0, 7); g.fill();
-    g.fillStyle = '#5b6458'; g.beginPath(); g.ellipse(32, 55, 22, 5, 0, 0, 7); g.fill();
-    g.fillStyle = '#2d332b'; g.beginPath(); g.ellipse(32, 54, 15, 3, 0, 0, 7); g.fill();
-    g.fillStyle = '#5a4630'; g.fillRect(31, 8, 3, 46);                   // marker pole
-    g.fillStyle = '#e8d020'; g.beginPath(); g.moveTo(34, 8); g.lineTo(52, 14); g.lineTo(34, 21); g.closePath(); g.fill();
-  });
-}
-/* optional art swap: drop PNGs in /sprites (enemy_idle.png, enemy_walk1.png, enemy_walk2.png,
-   enemy_shoot.png, enemy_aim.png, enemy_pain.png, enemy_dead.png, health.png, ammo.png, hatch.png).
-   Missing files are ignored. weapon.png / weapon_fire.png replace the first-person M16. */
-let weaponImg = null, weaponFireImg = null;
-function loadSpriteOverrides() {
-  Object.keys(sprites).slice().forEach(name => {
-    const im = new Image();
-    im.onload = () => {
-      try {
-        const c = document.createElement('canvas'); c.width = c.height = 64;
-        const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false;
-        g.drawImage(im, 0, 0, 64, 64);
-        sprites[name] = new Uint32Array(g.getImageData(0, 0, 64, 64).data.buffer.slice(0));
-      } catch (e) { /* ignore */ }
-    };
-    im.src = 'sprites/' + name + '.png';
-  });
-  const w = new Image(); w.onload = () => { weaponImg = w; }; w.src = 'sprites/weapon.png';
-  const wf = new Image(); wf.onload = () => { weaponFireImg = wf; }; wf.src = 'sprites/weapon_fire.png';
+  for (const [k, d] of Object.entries(manifest.deco))
+    jobs.push(loadArtImage(d.file).then(im => { ART.deco[k] = Object.assign(indexImage(im, 0, 0, im.width, im.height), { ww: d.w, wh: d.h, anchor: d.anchor }); }));
+  for (const k of ['health', 'ammo', 'hatch']) {
+    const s = manifest.sprites[k];
+    jobs.push(loadArtImage(s.file).then(im => { ART.sprites[k] = Object.assign(indexImage(im, 0, 0, im.width, im.height), { ww: s.w, wh: s.h }); }));
+  }
+  const es = manifest.sprites.enemy;
+  jobs.push(loadArtImage(es.file).then(im => {
+    const F = es.frame;
+    for (const [pose, row] of Object.entries(es.rows)) {
+      ART.enemyFrames[row] = [];
+      for (let k = 0; k < 8; k++) ART.enemyFrames[row][k] = Object.assign(indexImage(im, k * F, row * F, F, F), { w2: es.w, h2: es.h });
+    }
+    for (let i = 0; i < es.deathFrames; i++) ART.deathFrames[i] = Object.assign(indexImage(im, i * F, es.deathRow * F, F, F), { w2: es.w, h2: es.h });
+    ART.enemyRows = es.rows;
+  }));
+  jobs.push(loadArtImage(manifest.weapon.idle).then(im => { ART.weapon.idle = im; }));
+  jobs.push(loadArtImage(manifest.weapon.fire).then(im => { ART.weapon.fire = im; }));
+  await Promise.all(jobs);
 }
 
 /* ====================== level ====================== */
 function loadLevel() {
   doors = []; enemies = []; pickups = [];
-  doorAt.fill(null); grid.fill(0);
-  let sprinkle = mulberry(1966);
+  doorAt.fill(null); grid.fill(0); wallTex.fill(null);
+  const pick = mulberry(1966);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const ch = MAP[y][x], i = y * MW + x;
-    if (ch === '#') { grid[i] = 1; texGrid[i] = (sprinkle() * 3) | 0; }
-    else if (ch === 'T') { grid[i] = 1; texGrid[i] = TEX.BARK; }
-    else if (ch === 'S') { grid[i] = 1; texGrid[i] = TEX.SAND; }
-    else if (ch === 'L') { grid[i] = 1; texGrid[i] = TEX.LOG; }
-    else if (ch === 'D') { grid[i] = 2; const d = { x, y, open: 0, timer: 0 }; doors.push(d); doorAt[i] = d; }
-    else if (ch === 'X') { exitTile = { x, y }; }
-    else if (ch === 'P') { startPos = { x: x + 0.5, y: y + 0.5 }; }
-    else if (ch === 'e') enemies.push(newEnemy(x + 0.5, y + 0.5));
+    const wall = k => { grid[i] = 1; const v = ART.walls[k]; wallTex[i] = v[(pick() * v.length) | 0]; };
+    if (ch === '#') wall('foliage');
+    else if (ch === 'T') wall('trunk');
+    else if (ch === 'S') wall('sandbag');
+    else if (ch === 'L') wall('log');
+    else if (ch === 'D') { grid[i] = 2; wallTex[i] = ART.walls.door[0]; const d = { x, y, open: 0, timer: 0 }; doors.push(d); doorAt[i] = d; }
+    else if (ch === 'X') exitTile = { x, y };
+    else if (ch === 'P') startPos = { x: x + 0.5, y: y + 0.5 };
+    else if (ch === 'e') enemies.push(newEnemy(x + 0.5, y + 0.5, pick));
     else if (ch === 'h') pickups.push({ x: x + 0.5, y: y + 0.5, type: 'health', on: true });
     else if (ch === 'a') pickups.push({ x: x + 0.5, y: y + 0.5, type: 'ammo', on: true });
   }
   game.total = enemies.length;
 }
-function newEnemy(x, y) {
-  return { x, y, hp: CONFIG.enemy.health, state: 'idle', t: 0, animT: Math.random() * 5,
+function buildLightmap() {                // clearings catch sun through the canopy, trails stay dim
+  const raw = new Float32Array(MW * MH);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    let open = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < MW && yy < MH && grid[yy * MW + xx] !== 1) open++;
+    }
+    const k = clamp((open - 7) / 11, 0, 1);
+    raw[y * MW + x] = CONFIG.trailLight + (CONFIG.clearingLight - CONFIG.trailLight) * k * k;
+  }
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {   // soften
+    let s = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= MW || yy >= MH) continue;
+      s += raw[yy * MW + xx] * (dx || dy ? 1 : 2); n += dx || dy ? 1 : 2;
+    }
+    light[y * MW + x] = s / n;
+  }
+}
+function lightAt(x, y) { const tx = clamp(x | 0, 0, MW - 1), ty = clamp(y | 0, 0, MH - 1); return light[ty * MW + tx]; }
+
+function placeDecor() {                   // plants hug the trail edges so the path stays readable
+  decor = [];
+  if (CONFIG.decorDensity <= 0) return;
+  const r = mulberry(4242), D = CONFIG.decorDensity;
+  const add = (kind, x, y, scale) => { const t = ART.deco[kind]; if (t) decor.push({ x, y, t, scale }); };
+  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) {
+    if (grid[y * MW + x] !== 0 || (x === exitTile.x && y === exitTile.y)) continue;
+    if (Math.abs(x + 0.5 - startPos.x) + Math.abs(y + 0.5 - startPos.y) < 1) continue;
+    const camp = x >= 20 && y <= 11;
+    const walls = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[(y + dy) * MW + x + dx] === 1);
+    if (walls.length && r() < (camp ? 0.12 : 0.85) * D) {
+      const [dx, dy] = walls[(r() * walls.length) | 0], j = (r() - 0.5) * 0.6;
+      const roll = r();
+      const kind = camp ? 'tuft' + ((r() * 2) | 0)
+        : roll < 0.32 ? 'fern' + ((r() * 2) | 0) : roll < 0.55 ? 'broadleaf' + ((r() * 2) | 0) : roll < 0.9 ? 'tuft' + ((r() * 2) | 0) : 'bamboo';
+      const scale = kind === 'bamboo' ? 1.0 : kind.startsWith('broadleaf') ? 0.7 + r() * 0.2 : kind.startsWith('fern') ? 0.62 + r() * 0.2 : 0.55 + r() * 0.2;
+      add(kind, x + 0.5 + dx * 0.36 + (dy ? j : 0), y + 0.5 + dy * 0.36 + (dx ? j : 0), scale);
+    }
+    if (!camp && r() < 0.2 * D) add('vine' + ((r() * 2) | 0), x + 0.2 + r() * 0.6, y + 0.2 + r() * 0.6, 0.55 + r() * 0.2);
+    if (!camp && r() < 0.18 * D) add('tuft' + ((r() * 2) | 0), x + 0.25 + r() * 0.5, y + 0.25 + r() * 0.5, 0.4 + r() * 0.15);
+  }
+}
+function newEnemy(x, y, rnd) {
+  return { x, y, hp: CONFIG.enemy.health, state: 'idle', t: 0, animT: rnd() * 5, face: ((rnd() * 8) | 0) * Math.PI / 4,
            painT: 0, flashT: 0, deadT: 0 };
 }
 function resetGame() {
-  loadLevel();
-  player.x = startPos.x; player.y = startPos.y; player.a = 0;
+  loadLevel(); buildLightmap(); placeDecor();
+  player.x = startPos.x; player.y = startPos.y; player.a = -Math.PI / 2;
   player.health = CONFIG.maxHealth; player.ammo = CONFIG.startAmmo;
   game.kills = 0; game.time = 0;
   fx.hurt = fx.pickup = fx.flash = fx.recoil = fx.fireCd = 0;
@@ -420,18 +398,17 @@ function updateFlow() {
   flowTX = tx; flowTY = ty;
   flow.fill(-1);
   let qh = 0, qt = 0; flow[ty * MW + tx] = 0; bfsQ[qt++] = ty * MW + tx;
+  function tryFlow(n, d) { if (flow[n] < 0 && grid[n] !== 1) { flow[n] = d; bfsQ[qt++] = n; } }
   while (qh < qt) {
     const c = bfsQ[qh++], cx = c % MW, cy = (c / MW) | 0, d = flow[c] + 1;
     if (cx > 0) tryFlow(c - 1, d); if (cx < MW - 1) tryFlow(c + 1, d);
     if (cy > 0) tryFlow(c - MW, d); if (cy < MH - 1) tryFlow(c + MW, d);
   }
-  function tryFlow(n, d) { if (flow[n] < 0 && grid[n] !== 1) { flow[n] = d; bfsQ[qt++] = n; } }
 }
-function flowTarget(e) {           // centre of the neighbouring tile closest to the player
+function flowTarget(e) {
   const tx = e.x | 0, ty = e.y | 0;
   let best = flow[ty * MW + tx], bx = tx, by = ty;
-  const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (const [dx, dy] of nb) {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const nx = tx + dx, ny = ty + dy;
     if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) continue;
     const v = flow[ny * MW + nx];
@@ -479,8 +456,8 @@ function firstGesture() {
     if (p && p.then) p.then(lock).catch(() => {}); else lock();
   } catch (e) { /* not allowed: fine */ }
 }
-function pressAnywhere() {         // title / death / win screens
-  if (game.state === 'play') return;
+function pressAnywhere() {
+  if (game.state === 'play' || game.state === 'loading' || game.state === 'error') return;
   if (game.state === 'title') { game.state = 'play'; return; }
   if (game.t > 0.7) { resetGame(); game.state = 'play'; }
 }
@@ -491,14 +468,14 @@ stage.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') {
     if (e.button !== 0) return;
     pressAnywhere();
-    if (document.pointerLockElement !== stage && stage.requestPointerLock) { try { stage.requestPointerLock(); } catch (er) {} }
+    if (document.pointerLockElement !== stage && stage.requestPointerLock) { try { const p = stage.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (er) {} }
     input.fireMouse = true; return;
   }
   pressAnywhere();
   const role = e.clientX < innerWidth * 0.42 ? 'move' : 'look';
   if ([...touches.values()].some(t => t.role === role)) return;
   touches.set(e.pointerId, { role, sx: e.clientX, sy: e.clientY, lx: e.clientX });
-  stage.setPointerCapture && stage.setPointerCapture(e.pointerId);
+  try { stage.setPointerCapture(e.pointerId); } catch (er) {}
   if (role === 'move') {
     joyEl.style.display = 'flex'; joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px';
     knobEl.style.transform = 'translate(0,0)';
@@ -532,7 +509,7 @@ document.addEventListener('mousemove', e => {
 function bindButton(el, onDown, onUp) {
   el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); firstGesture(); pressAnywhere();
     el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (er) {} onDown(); });
-  const up = e => { el.classList.remove('on'); onUp(); };
+  const up = () => { el.classList.remove('on'); onUp(); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
 bindButton(fireEl, () => { input.fireBtn = true; }, () => { input.fireBtn = false; });
@@ -558,26 +535,23 @@ function updatePlayer(dt) {
   let turn = input.look; input.look = 0;
   if (k.ArrowRight) turn += CONFIG.keyTurnSpeed * dt; if (k.ArrowLeft) turn -= CONFIG.keyTurnSpeed * dt;
   player.a += turn;
+  fx.sway = fx.sway * 0.85 + clamp(turn / Math.max(dt, 1e-3), -6, 6) * 0.15;
   const m = Math.hypot(fwd, str);
   if (m > 1) { fwd /= m; str /= m; }
   const ca = Math.cos(player.a), sa = Math.sin(player.a), sp = CONFIG.moveSpeed * dt;
-  const dx = (ca * fwd - sa * str) * sp, dy = (sa * fwd + ca * str) * sp;
-  tryMove(player, dx, dy, CONFIG.playerRadius);
+  tryMove(player, (ca * fwd - sa * str) * sp, (sa * fwd + ca * str) * sp, CONFIG.playerRadius);
   fx.bob += Math.min(1, m) * dt * 10;
-  fx.moving = Math.min(1, m);
+  fx.moving += (Math.min(1, m) - fx.moving) * Math.min(1, dt * 10);
 
-  // fire (held)
   fx.fireCd -= dt;
   if ((input.fireBtn || input.fireKey || input.fireMouse) && fx.fireCd <= 0) fireWeapon();
   fx.flash = Math.max(0, fx.flash - dt); fx.recoil = Math.max(0, fx.recoil - dt * 9);
   fx.hurt = Math.max(0, fx.hurt - dt * 2.2); fx.pickup = Math.max(0, fx.pickup - dt * 3);
 
-  // use: open nearby doors immediately
   if (input.useReq) {
     input.useReq = false;
     for (const d of doors) if (Math.hypot(d.x + 0.5 - player.x, d.y + 0.5 - player.y) < 2.4) d.timer = CONFIG.doorHold * 2;
   }
-  // pickups
   for (const p of pickups) {
     if (!p.on || Math.hypot(p.x - player.x, p.y - player.y) > CONFIG.pickupRadius) continue;
     if (p.type === 'health' && player.health < CONFIG.maxHealth) {
@@ -586,7 +560,6 @@ function updatePlayer(dt) {
       player.ammo = Math.min(CONFIG.maxAmmo, player.ammo + CONFIG.ammoPickup); p.on = false; fx.pickup = 1; beep(520, 0.1, 'triangle', 0.05);
     }
   }
-  // exit
   if ((player.x | 0) === exitTile.x && (player.y | 0) === exitTile.y) { game.state = 'win'; game.t = 0; beep(440, 0.4, 'triangle', 0.06, 440); }
 }
 
@@ -619,6 +592,10 @@ function hurtPlayer(d) {
   player.health -= d; fx.hurt = 1; beep(100, 0.16, 'square', 0.06, -40);
   if (player.health <= 0) { player.health = 0; game.state = 'dead'; game.t = 0; }
 }
+function turnToward(e, ang, rate, dt) {
+  let d = Math.atan2(Math.sin(ang - e.face), Math.cos(ang - e.face));
+  e.face += clamp(d, -rate * dt, rate * dt);
+}
 
 function updateEnemies(dt) {
   const C = CONFIG.enemy;
@@ -626,10 +603,11 @@ function updateEnemies(dt) {
   for (const e of enemies) {
     if (e.state === 'dead') { e.deadT += dt; continue; }
     e.animT += dt; if (e.painT > 0) e.painT -= dt; if (e.flashT > 0) e.flashT -= dt;
-    const dx = player.x - e.x, dy = player.y - e.y, dist = Math.hypot(dx, dy);
+    const dx = player.x - e.x, dy = player.y - e.y, dist = Math.hypot(dx, dy), toP = Math.atan2(dy, dx);
     if (e.state === 'idle') {
       if (dist < C.sightRange && los(e.x, e.y, player.x, player.y)) wakeEnemy(e);
     } else if (e.state === 'alert') {
+      turnToward(e, toP, 8, dt);
       e.t -= dt; if (e.t <= 0) e.state = 'chase';
     } else if (e.state === 'chase') {
       const sees = dist < C.shootRange && los(e.x, e.y, player.x, player.y);
@@ -639,8 +617,10 @@ function updateEnemies(dt) {
         if (!(dist < 3 && los(e.x, e.y, player.x, player.y))) { const t = flowTarget(e); tx = t.x; ty = t.y; }
         const vx = tx - e.x, vy = ty - e.y, vl = Math.hypot(vx, vy) || 1;
         tryMove(e, vx / vl * C.speed * dt, vy / vl * C.speed * dt, C.radius);
+        turnToward(e, Math.atan2(vy, vx), 10, dt);
       }
     } else if (e.state === 'shoot') {
+      turnToward(e, toP, 10, dt);
       if (dist > C.shootRange * 1.25 || !los(e.x, e.y, player.x, player.y)) { e.state = 'chase'; }
       else {
         e.t -= dt;
@@ -653,7 +633,6 @@ function updateEnemies(dt) {
         }
       }
     }
-    // soft separation so groups don't stack on one pixel
     for (const o of enemies) {
       if (o === e || o.state === 'dead') continue;
       const sx = e.x - o.x, sy = e.y - o.y, sd = Math.hypot(sx, sy);
@@ -673,19 +652,26 @@ function updateDoors(dt) {
 }
 
 /* ====================== rendering ====================== */
-function buildBackground() {
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+function buildBackground() {              // dithered canopy and mud gradients fading into the fog
   for (let y = 0; y < H; y++) {
     const ceil = y < HALF;
-    const d = HALF / Math.abs(y + 0.5 - HALF), f = fogF(d);
-    const base = ceil ? [6, 14, 8] : [56, 38, 24];
-    const c = rgb((base[0] + (FOG[0] - base[0]) * f) | 0, (base[1] + (FOG[1] - base[1]) * f) | 0, (base[2] + (FOG[2] - base[2]) * f) | 0);
-    for (let x = 0; x < W; x++) bg[y * W + x] = c;
+    const d = (ceil ? 1.5 - EYE : EYE) * PROJ / Math.max(0.5, Math.abs(y + 0.5 - HALF));
+    const f = fogF(d), base = ceil ? CONFIG.ceilColor : CONFIG.floorColor, lit = ceil ? 1 : 0.8;
+    const c = [0, 1, 2].map(i => base[i] * lit + (FOG[i] - base[i] * lit) * f);
+    for (let x = 0; x < W; x++) {
+      const t = (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * 1.6;
+      bg[y * W + x] = (0xFF000000 | (clamp(Math.round(c[2] + t), 0, 255) << 16) | (clamp(Math.round(c[1] + t), 0, 255) << 8) | clamp(Math.round(c[0] + t), 0, 255)) >>> 0;
+    }
   }
 }
 
+const hitT = new Array(MAXH), hitX = new Int32Array(MAXH), hitD = new Float32Array(MAXH), hitTop = new Float32Array(MAXH),
+      hitBot = new Float32Array(MAXH), hitClip = new Float32Array(MAXH), hitBase = new Int32Array(MAXH), hitRow0 = new Float32Array(MAXH);
 function castRays() {
   const px = player.x, py = player.y, dX = Math.cos(player.a), dY = Math.sin(player.a);
   const plX = -dY * planeLen, plY = dX * planeLen;
+  const flashB = fx.flash > 0 ? CONFIG.flashLight : 0;
   buf.set(bg);
   for (let x = 0; x < W; x++) {
     const cam = 2 * x / W - 1, rdx = dX + plX * cam, rdy = dY + plY * cam;
@@ -694,149 +680,188 @@ function castRays() {
     let sx, sy, sdx, sdy;
     if (rdx < 0) { sx = -1; sdx = (px - mx) * ddx; } else { sx = 1; sdx = (mx + 1 - px) * ddx; }
     if (rdy < 0) { sy = -1; sdy = (py - my) * ddy; } else { sy = 1; sdy = (my + 1 - py) * ddy; }
-    let side = 0, hit = false, perp = 0, wallX = 0, tex = 0, u = 0;
-    for (let n = 0; n < 80; n++) {
+    let n = 0, cover = H, side = 0;
+    for (let step = 0; step < 64; step++) {
       if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
       if (mx < 0 || my < 0 || mx >= MW || my >= MH) break;
       const i = my * MW + mx, g = grid[i];
       if (!g) continue;
-      perp = side === 0 ? sdx - ddx : sdy - ddy;
-      wallX = side === 0 ? py + perp * rdy : px + perp * rdx; wallX -= Math.floor(wallX);
-      if (g === 2) {
-        const o = doorAt[i].open;
-        if (wallX < o) continue;               // slid-open gap: ray passes through
-        u = wallX - o; tex = TEX.DOOR;
-      } else { u = wallX; tex = texGrid[i]; }
-      hit = true; break;
+      let perp = side === 0 ? sdx - ddx : sdy - ddy;
+      if (perp > CONFIG.fogDist + 2) break;
+      let wallX = side === 0 ? py + perp * rdy : px + perp * rdx; wallX -= Math.floor(wallX);
+      let u = wallX;
+      if (g === 2) { const o = doorAt[i].open; if (wallX < o) continue; u = wallX - o; }
+      if (perp < 0.04) perp = 0.04;
+      const T = wallTex[i], sc = PROJ / perp;
+      let tx = (u * T.w) | 0;
+      if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = T.w - 1 - tx;
+      tx = clamp(tx, 0, T.w - 1);
+      const top = HALF - (T.hw - EYE) * sc, bot = HALF + EYE * sc;
+      if (top < cover && n < MAXH) {
+        const lx = side === 0 ? mx - sx : mx, ly = side === 1 ? my - sy : my;
+        let b = light[ly * MW + lx] * (side ? CONFIG.sideShade : 1);
+        if (flashB) b += flashB * Math.max(0, 1 - perp / 5);
+        hitT[n] = T; hitX[n] = tx; hitD[n] = perp; hitTop[n] = top; hitBot[n] = bot; hitClip[n] = cover;
+        hitBase[n] = shadeBase(b, perp); hitRow0[n] = T.ppt / sc;      // texture rows per screen row
+        colD[x * MAXH + n] = perp;
+        n++;
+      }
+      const solidY = top + T.solidFrom[tx] * (sc / T.ppt);
+      if (solidY < cover) cover = solidY;
+      if (n > 0) colCover[x * MAXH + n - 1] = cover;
+      if (cover <= 0 || n >= MAXH) break;
     }
-    if (!hit) { zBuf[x] = 1e9; continue; }
-    if (perp < 0.04) perp = 0.04;
-    zBuf[x] = perp;
-    let texX = (u * 64) | 0;
-    if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) texX = 63 - texX;
-    texX &= 63;
-    const lineH = (H / perp) | 0;
-    let y0 = (H - lineH) >> 1, y1 = y0 + lineH;
-    const step = 64 / lineH; let tp = 0;
-    if (y0 < 0) { tp = -y0 * step; y0 = 0; }
-    if (y1 > H) y1 = H;
-    const t = textures[tex];
-    const f = fogF(perp), sh = side ? 0.7 : 1;
-    const b = ((1 - f) * sh * 256) | 0, fm = (f * 256) | 0;
-    const aR = FOG[0] * fm, aG = FOG[1] * fm, aB = FOG[2] * fm;
-    for (let y = y0; y < y1; y++) {
-      const c = t[((tp | 0) & 63) * 64 + texX]; tp += step;
-      buf[y * W + x] = 0xFF000000 | ((((c >> 16 & 255) * b + aB) >> 8) << 16) | ((((c >> 8 & 255) * b + aG) >> 8) << 8) | (((c & 255) * b + aR) >> 8);
-    }
-  }
-}
-
-const drawList = [];
-function enemySprite(e) {
-  if (e.state === 'dead') return sprites.enemy_dead;
-  if (e.painT > 0) return sprites.enemy_pain;
-  if (e.state === 'shoot') return e.flashT > 0 ? sprites.enemy_shoot : sprites.enemy_aim;
-  if (e.state === 'chase') return (((e.animT * 5) | 0) & 1) ? sprites.enemy_walk1 : sprites.enemy_walk2;
-  return sprites.enemy_idle;
-}
-function drawSprites() {
-  drawList.length = 0;
-  const px = player.x, py = player.y;
-  for (const e of enemies) drawList.push({ x: e.x, y: e.y, s: enemySprite(e), k: 0.9, d: (e.x - px) ** 2 + (e.y - py) ** 2 });
-  for (const p of pickups) if (p.on) drawList.push({ x: p.x, y: p.y, s: sprites[p.type], k: 0.42, d: (p.x - px) ** 2 + (p.y - py) ** 2 });
-  drawList.push({ x: exitTile.x + 0.5, y: exitTile.y + 0.5, s: sprites.hatch, k: 0.75, d: (exitTile.x + 0.5 - px) ** 2 + (exitTile.y + 0.5 - py) ** 2 });
-  drawList.sort((a, b) => b.d - a.d);
-  const dX = Math.cos(player.a), dY = Math.sin(player.a), plX = -dY * planeLen, plY = dX * planeLen;
-  const inv = 1 / (plX * dY - dX * plY);
-  for (const s of drawList) {
-    const rx = s.x - px, ry = s.y - py;
-    const tx = inv * (dY * rx - dX * ry), ty = inv * (-plY * rx + plX * ry);
-    if (ty < 0.15) continue;
-    const full = H / ty, h = full * s.k;
-    const scr = (W / 2) * (1 + tx / ty), left = scr - h / 2;
-    const yEnd = HALF + full / 2, yStart = yEnd - h;
-    const xa = Math.max(0, Math.floor(left)), xb = Math.min(W, Math.ceil(left + h));
-    const ya = Math.max(0, Math.floor(yStart)), yb = Math.min(H, Math.ceil(yEnd));
-    const f = fogF(ty), b = ((1 - f) * 256) | 0, fm = (f * 256) | 0;
-    const aR = FOG[0] * fm, aG = FOG[1] * fm, aB = FOG[2] * fm, k64 = 64 / h, spr = s.s;
-    for (let x = xa; x < xb; x++) {
-      if (ty >= zBuf[x]) continue;
-      const texX = Math.min(63, ((x - left) * k64) | 0);
-      for (let y = ya; y < yb; y++) {
-        const texY = Math.min(63, ((y - yStart) * k64) | 0);
-        const c = spr[texY * 64 + texX];
-        if ((c >>> 24) < 128) continue;
-        buf[y * W + x] = 0xFF000000 | ((((c >> 16 & 255) * b + aB) >> 8) << 16) | ((((c >> 8 & 255) * b + aG) >> 8) << 8) | (((c & 255) * b + aR) >> 8);
+    colN[x] = n;
+    for (let k = n - 1; k >= 0; k--) {       // far to near, with transparency
+      const T = hitT[k], col = T.data, h = T.h, off = hitX[k] * h, base = hitBase[k], step = hitRow0[k];
+      let y0 = hitTop[k], y1 = Math.min(hitBot[k], hitClip[k], H);
+      let tr = 0;
+      if (y0 < 0) { tr = -y0 * step; y0 = 0; } else { tr = (Math.ceil(y0) - y0) * step; y0 = Math.ceil(y0); }
+      for (let y = y0 | 0; y < y1; y++) {
+        const ti = tr | 0; tr += step;
+        if (ti >= h) break;
+        const idx = col[off + ti];
+        if (idx !== TRANSPARENT) buf[y * W + x] = cmap[base | idx];
       }
     }
   }
 }
 
-function drawWeapon() {
-  const bobX = Math.sin(fx.bob) * 5 * fx.moving, bobY = Math.abs(Math.cos(fx.bob)) * 4 * fx.moving;
-  const x0 = 168 + bobX, y0 = H + 6 + bobY + fx.recoil * 7;
-  const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); };
-  if (weaponImg) {
-    const im = (fx.flash > 0 && weaponFireImg) ? weaponFireImg : weaponImg;
-    ctx.drawImage(im, Math.round(x0 - 64), Math.round(y0 - 128), 128, 128);
-  } else {
-    // placeholder M16: receiver, handguard, barrel, carry handle, hands
-    R('#1c1c1c', x0 - 16, y0 - 48, 32, 48); R('#2a2a2a', x0 - 12, y0 - 48, 6, 48);
-    R('#333', x0 - 10, y0 - 76, 20, 30); R('#262626', x0 - 10, y0 - 76, 4, 30);
-    R('#101010', x0 - 3, y0 - 100, 6, 26); R('#444', x0 - 2, y0 - 106, 4, 8);
-    R('#3a3a3a', x0 - 7, y0 - 58, 14, 8); R('#555', x0 - 5, y0 - 60, 10, 3);
-    R('#6b4423', x0 - 12, y0 - 18, 24, 18);
-    R('#b88a60', x0 - 18, y0 - 34, 12, 14); R('#b88a60', x0 + 8, y0 - 62, 12, 12);
-    R('#2c3a22', x0 - 22, y0 - 20, 18, 22); R('#2c3a22', x0 + 8, y0 - 52, 16, 14);
+const drawList = [];
+function enemyFrame(e, viewAng) {
+  if (e.state === 'dead') return ART.deathFrames[Math.min(ART.deathFrames.length - 1, (e.deadT / 0.11) | 0)];
+  const R = ART.enemyRows;
+  let row = R.idle;
+  if (e.painT > 0) row = R.pain;
+  else if (e.state === 'shoot') row = e.flashT > 0 ? R.fire : R.aim;
+  else if (e.state === 'chase') row = R['walk' + ((((e.animT * 7) | 0) & 3) + 1)];
+  else if (e.state === 'alert') row = R.aim;
+  const rel = e.face - viewAng;                       // facing relative to "looking at the viewer"
+  const k = ((Math.round(-rel / (Math.PI / 4)) % 8) + 8) % 8;
+  return ART.enemyFrames[row][k];
+}
+function pushSprite(x, y, t, w, h, z0, bright) {
+  const d = (x - player.x) ** 2 + (y - player.y) ** 2;
+  if (d > (CONFIG.fogDist + 1) ** 2) return;
+  drawList.push({ x, y, t, w, h, z0, b: bright, d });
+}
+function drawSprites() {
+  drawList.length = 0;
+  const px = player.x, py = player.y;
+  for (const s of decor) {
+    const t = s.t, w = t.ww * s.scale, h = t.wh * s.scale;
+    pushSprite(s.x, s.y, t, w, h, t.anchor === 'ceiling' ? 1.5 - h : 0, lightAt(s.x, s.y));
   }
-  if (fx.flash > 0) {
-    const fxp = x0, fyp = y0 - 104;
-    ctx.fillStyle = '#ffd860'; ctx.beginPath();
-    ctx.moveTo(fxp, fyp - 22); ctx.lineTo(fxp + 6, fyp - 8); ctx.lineTo(fxp + 20, fyp - 12); ctx.lineTo(fxp + 10, fyp + 2);
-    ctx.lineTo(fxp + 18, fyp + 14); ctx.lineTo(fxp, fyp + 6); ctx.lineTo(fxp - 18, fyp + 14); ctx.lineTo(fxp - 10, fyp + 2);
-    ctx.lineTo(fxp - 20, fyp - 12); ctx.lineTo(fxp - 6, fyp - 8); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#fff8d8'; ctx.fillRect(fxp - 4, fyp - 6, 8, 12);
+  for (const p of pickups) if (p.on) { const t = ART.sprites[p.type]; pushSprite(p.x, p.y, t, t.ww, t.wh, 0, lightAt(p.x, p.y) * 1.1); }
+  { const t = ART.sprites.hatch; pushSprite(exitTile.x + 0.5, exitTile.y + 0.5, t, t.ww, t.wh, 0, lightAt(exitTile.x, exitTile.y) * 1.1); }
+  for (const e of enemies) {
+    const t = enemyFrame(e, Math.atan2(py - e.y, px - e.x));
+    pushSprite(e.x, e.y, t, t.w2, t.h2, 0, lightAt(e.x, e.y) * (e.flashT > 0 ? 1.4 : 1));
+  }
+  drawList.sort((a, b) => b.d - a.d);
+  const dX = Math.cos(player.a), dY = Math.sin(player.a), plX = -dY * planeLen, plY = dX * planeLen;
+  const inv = 1 / (plX * dY - dX * plY);
+  const flashB = fx.flash > 0 ? CONFIG.flashLight : 0;
+  for (const s of drawList) {
+    const rx = s.x - px, ry = s.y - py;
+    const tx = inv * (dY * rx - dX * ry), ty = inv * (-plY * rx + plX * ry);
+    if (ty < 0.12) continue;
+    const sc = PROJ / ty;
+    const sw = s.w * sc, scr = W / 2 + tx * sc, left = scr - sw / 2;
+    const yTop = HALF - (s.z0 + s.h - EYE) * sc, yBot = HALF - (s.z0 - EYE) * sc, sh = yBot - yTop;
+    const xa = Math.max(0, Math.ceil(left)), xb = Math.min(W, Math.ceil(left + sw));
+    if (xa >= xb) continue;
+    const ya = Math.max(0, Math.ceil(yTop)), yb = Math.min(H, Math.ceil(yBot));
+    let b = s.b; if (flashB) b += flashB * Math.max(0, 1 - ty / 5);
+    const base = shadeBase(b, ty), T = s.t, tw = T.w, th = T.h, data = T.data;
+    const kx = tw / sw, ky = th / sh;
+    for (let x = xa; x < xb; x++) {
+      let occ = H;                          // walls nearer than the sprite hide everything below their solid part
+      for (let k = 0, n = colN[x]; k < n; k++) { if (colD[x * MAXH + k] < ty) occ = colCover[x * MAXH + k]; else break; }
+      const yEnd = Math.min(yb, occ);
+      if (yEnd <= ya) continue;
+      const off = Math.min(tw - 1, ((x - left) * kx) | 0) * th;
+      let tr = (ya - yTop) * ky;
+      for (let y = ya; y < yEnd; y++) {
+        const idx = data[off + Math.min(th - 1, tr | 0)]; tr += ky;
+        if (idx !== TRANSPARENT) buf[y * W + x] = cmap[base | idx];
+      }
+    }
   }
 }
+
+let vignette = null;
+function buildVignette() {
+  vignette = document.createElement('canvas'); vignette.width = W; vignette.height = H;
+  const g = vignette.getContext('2d');
+  const rg = g.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, W * 0.62);
+  rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(1, 'rgba(0,4,0,0.55)');
+  g.fillStyle = rg; g.fillRect(0, 0, W, H);
+}
+function drawWeapon() {
+  const bobX = Math.sin(fx.bob) * 7 * fx.moving, bobY = Math.abs(Math.cos(fx.bob)) * 6 * fx.moving;
+  const im = fx.flash > 0 ? ART.weapon.fire : ART.weapon.idle;
+  if (!im) return;
+  ctx.drawImage(im, Math.round(bobX - fx.sway * 3), Math.round(10 + bobY + fx.recoil * 6), W, H);
+}
+const FONT = "'Stardos Stencil', monospace";
 function text(s, x, y, size, col, align) {
-  ctx.font = 'bold ' + size + 'px monospace'; ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#000'; ctx.fillText(s, x + 1, y + 1); ctx.fillStyle = col || '#fff'; ctx.fillText(s, x, y);
+  ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = align || 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillText(s, x + 1, y + 1); ctx.fillStyle = col || '#fff'; ctx.fillText(s, x, y);
 }
 function drawHUD() {
-  if (fx.flash > 0) { ctx.fillStyle = 'rgba(255,220,120,0.10)'; ctx.fillRect(0, 0, W, H); }
-  if (fx.hurt > 0) { ctx.fillStyle = 'rgba(200,0,0,' + (fx.hurt * 0.45).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
-  if (fx.pickup > 0) { ctx.fillStyle = 'rgba(120,255,140,' + (fx.pickup * 0.18).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  if (fx.flash > 0) { ctx.fillStyle = 'rgba(255,210,120,0.07)'; ctx.fillRect(0, 0, W, H); }
   drawWeapon();
-  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, H - 15, W, 15);
-  const hc = player.health > 50 ? '#9be37a' : player.health > 25 ? '#f0c040' : '#ff5040';
-  text('HEALTH', 6, H - 4, 10, '#bbb'); text(String(player.health), 58, H - 4, 11, hc);
-  text('AMMO', W - 82, H - 4, 10, '#bbb'); text(String(player.ammo), W - 40, H - 4, 11, player.ammo > 10 ? '#f0e080' : '#ff5040');
-  text(game.kills + '/' + game.total, W / 2, H - 4, 10, '#a8c090', 'center');
+  ctx.drawImage(vignette, 0, 0);
+  if (fx.hurt > 0) { ctx.fillStyle = 'rgba(170,0,0,' + (fx.hurt * 0.42).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  if (fx.pickup > 0) { ctx.fillStyle = 'rgba(200,220,140,' + (fx.pickup * 0.16).toFixed(2) + ')'; ctx.fillRect(0, 0, W, H); }
+  const hc = player.health > 50 ? '#d8d0a8' : player.health > 25 ? '#e8b040' : '#ff5a40';
+  // health: red cross + number
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(9, H - 26, 16, 16);
+  ctx.fillStyle = '#b8241c'; ctx.fillRect(15, H - 24, 4, 12); ctx.fillRect(11, H - 20, 12, 4);
+  text(String(player.health), 30, H - 10, 20, hc);
+  // ammo: magazine icon + number
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(W - 24, H - 27, 12, 18);
+  ctx.fillStyle = '#8a8a78'; ctx.fillRect(W - 21, H - 25, 6, 14);
+  text(String(player.ammo), W - 30, H - 10, 20, player.ammo > 10 ? '#d8d0a8' : '#ff5a40', 'right');
+  text(game.kills + ' / ' + game.total, W / 2, 16, 12, 'rgba(216,208,168,0.7)', 'center');
 }
 function drawOverlay() {
-  if (game.state === 'play') return;
   const s = game.state;
-  ctx.fillStyle = s === 'dead' ? 'rgba(90,0,0,0.62)' : 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+  if (s === 'play') return;
+  ctx.fillStyle = s === 'dead' ? 'rgba(80,0,0,0.6)' : 'rgba(0,0,0,0.58)'; ctx.fillRect(0, 0, W, H);
+  if (s === 'loading') { text('LOADING', W / 2, H / 2, 20, '#d8d0a8', 'center'); return; }
+  if (s === 'error') {
+    text('ART FAILED TO LOAD', W / 2, H / 2 - 20, 20, '#ff5a40', 'center');
+    text(game.error, W / 2, H / 2 + 4, 10, '#ccc', 'center');
+    text('Open it through a web server (GitHub Pages, or python3 -m http.server)', W / 2, H / 2 + 22, 10, '#ccc', 'center');
+    return;
+  }
   if (s === 'title') {
-    text('MASHER-3D', W / 2, 62, 26, '#9be37a', 'center');
-    text('VIETNAM, 1966', W / 2, 80, 12, '#d8c890', 'center');
-    text('Find the tunnel hatch in the VC base camp.', W / 2, 108, 9, '#ccc', 'center');
-    text(isTouch ? 'L thumb: move   R drag: turn   FIRE button' : 'WASD move  mouse/arrows turn  Space/click fire  E use', W / 2, 122, 9, '#ccc', 'center');
-    if ((performance.now() / 500 | 0) % 2) text(isTouch ? 'TAP TO START' : 'CLICK OR PRESS ENTER', W / 2, 156, 13, '#fff', 'center');
+    text('MASHER-3D', W / 2, 92, 44, '#c8c090', 'center');
+    text('VIETNAM  1966', W / 2, 118, 18, '#9a9a70', 'center');
+    text('Find the tunnel hatch in the VC base camp.', W / 2, 152, 12, '#ccc', 'center');
+    text(isTouch ? 'Left thumb: move    Right drag: turn    FIRE button' : 'WASD move   Mouse/arrows turn   Space/click fire   E use', W / 2, 170, 11, '#aaa', 'center');
+    if ((performance.now() / 500 | 0) % 2) text(isTouch ? 'TAP TO START' : 'CLICK OR PRESS ENTER', W / 2, 222, 18, '#fff', 'center');
   } else if (s === 'dead') {
-    text('YOU DIED', W / 2, 90, 28, '#ff4a3a', 'center');
-    text(game.kills + ' kills', W / 2, 108, 11, '#ddd', 'center');
-    if (game.t > 0.7) text(isTouch ? 'TAP TO RESTART' : 'CLICK OR ENTER TO RESTART', W / 2, 140, 12, '#fff', 'center');
+    text('KILLED IN ACTION', W / 2, 120, 34, '#ff5a40', 'center');
+    text(game.kills + ' kills', W / 2, 144, 14, '#ddd', 'center');
+    if (game.t > 0.7) text(isTouch ? 'TAP TO RESTART' : 'CLICK OR ENTER TO RESTART', W / 2, 200, 16, '#fff', 'center');
   } else {
-    text('MISSION COMPLETE', W / 2, 86, 22, '#9be37a', 'center');
-    text(game.kills + '/' + game.total + ' kills   ' + game.time.toFixed(0) + 's', W / 2, 106, 11, '#ddd', 'center');
-    if (game.t > 0.7) text(isTouch ? 'TAP TO PLAY AGAIN' : 'CLICK OR ENTER TO PLAY AGAIN', W / 2, 140, 12, '#fff', 'center');
+    text('MISSION COMPLETE', W / 2, 116, 34, '#c8c090', 'center');
+    text(game.kills + ' / ' + game.total + ' kills     ' + game.time.toFixed(0) + 's', W / 2, 142, 14, '#ddd', 'center');
+    if (game.t > 0.7) text(isTouch ? 'TAP TO PLAY AGAIN' : 'CLICK OR ENTER TO PLAY AGAIN', W / 2, 200, 16, '#fff', 'center');
   }
 }
 function render() {
+  const _t0 = performance.now();
+  if (game.state === 'loading' || game.state === 'error') {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); drawOverlay(); return;
+  }
   castRays(); drawSprites();
   ctx.putImageData(img, 0, 0);
   drawHUD(); drawOverlay();
+  window.__renderMs = performance.now() - _t0;
 }
 
 /* ====================== main loop ====================== */
@@ -855,17 +880,22 @@ function frame(now) {
     updatePlayer(dt); updateDoors(dt); if (game.state === 'play') updateEnemies(dt);
   } else if (game.state === 'dead' || game.state === 'win') {
     updateDoors(dt); fx.hurt = Math.max(0, fx.hurt - dt * 2.2); fx.flash = 0;
+    for (const e of enemies) if (e.state === 'dead') e.deadT += dt;
   } else { input.look = 0; }
   render();
   if (location.hash === '#fps') {
-    fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsShow = (fpsN / fpsAcc).toFixed(0) + ' fps'; fpsAcc = fpsN = 0; }
+    fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsShow = (fpsN / fpsAcc).toFixed(0) + ' fps  ' + (window.__renderMs || 0).toFixed(1) + ' ms'; fpsAcc = fpsN = 0; }
     text(fpsShow, 4, 12, 10, '#ff0');
   }
 }
 
-buildTextures(); buildSprites(); buildBackground(); resetGame(); loadSpriteOverrides();
-window.G = { player, enemies, pickups, game, input, CONFIG, resetGame, exitTile };   // handy for console tuning
+buildVignette();
+window.G = { player, get enemies() { return enemies; }, get pickups() { return pickups; }, get decor() { return decor; }, game, input, CONFIG, ART, resetGame: () => resetGame(), get exitTile() { return exitTile; } };
 requestAnimationFrame(frame);
+loadArt().then(() => {
+  buildBackground(); resetGame(); game.state = 'title';
+  if (document.fonts && document.fonts.load) document.fonts.load('bold 20px "Stardos Stencil"').catch(() => {});
+}).catch(err => { game.state = 'error'; game.error = String(err && err.message || err); console.error(err); });
 </script>
 </body>
 </html>
