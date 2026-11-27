@@ -27,6 +27,19 @@
   #rotate{position:fixed;inset:0;background:#050a06;display:none;flex-direction:column;align-items:center;
     justify-content:center;text-align:center;font-size:5vw;z-index:10;color:#b8c890}
   #rotate div{font-size:14vw}
+  [hidden]{display:none!important}
+  #pauseBtn{position:fixed;top:calc(3vmin + env(safe-area-inset-top,0px));right:calc(3vmin + env(safe-area-inset-right,0px));
+    width:11vmin;height:11vmin;min-width:40px;min-height:40px;border-radius:2vmin;display:none;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.35);border:2px solid rgba(230,220,170,.35);color:rgba(240,230,190,.85);font-size:4vmin;touch-action:none;cursor:pointer;z-index:5}
+  #pause{position:fixed;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);touch-action:auto}
+  #pause .panel{display:flex;flex-direction:column;gap:2.2vmin;min-width:min(70vw,420px);padding:4vmin 5vmin;box-sizing:border-box;
+    background:#161b12;border:2px solid #6b6a4a;border-radius:6px;color:#d8d0a8;font-family:'Stardos Stencil',monospace}
+  #pause h1{margin:0 0 1vmin;font-size:max(28px,8vmin);text-align:center;letter-spacing:.08em;color:#c8c090}
+  #pause button{font:inherit;font-size:max(18px,4.6vmin);padding:2.4vmin;border-radius:4px;border:2px solid #8a8660;background:#3c4228;color:#f0e8c0;cursor:pointer}
+  #pause button.secondary{background:transparent;color:#c8c0a0;border-color:#5a5840}
+  #pause button:focus-visible,#pause input:focus-visible{outline:3px solid #f0e8c0;outline-offset:2px}
+  #pause label{display:flex;justify-content:space-between;font-size:max(15px,3.6vmin);letter-spacing:.05em}
+  #pause input[type=range]{width:100%;accent-color:#b8b070;height:max(28px,6vmin)}
 </style>
 </head>
 <body>
@@ -35,6 +48,16 @@
 <div id="use" class="ctl">USE</div>
 <div id="fire" class="ctl">FIRE</div>
 <div id="rotate"><div>&#8635;</div>Rotate your phone<br>to landscape</div>
+<div id="pauseBtn" role="button" aria-label="Pause">&#10074;&#10074;</div>
+<div id="pause" hidden>
+  <div class="panel">
+    <h1>PAUSED</h1>
+    <button id="resume" type="button">RESUME</button>
+    <label for="sens">LOOK SENSITIVITY <span id="sensVal">1.00x</span></label>
+    <input id="sens" type="range" min="0.25" max="3" step="0.05" value="1">
+    <button id="restart" type="button" class="secondary">RESTART MISSION</button>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -65,14 +88,15 @@ const CONFIG = {
 
   // M16 (hitscan)
   fireInterval: 0.11,        // s between shots while held
-  damage: 25,
+  damage: 50,                // one hit drops a VC rifleman
   spread: 0.012,             // rad of random aim error
   flashTime: 0.06,
   flashLight: 0.7,           // how much the muzzle flash lights up nearby jungle
   noiseRadius: 11,           // gunfire wakes idle enemies within this many tiles
 
   // pickups
-  healthPickup: 30,
+  healthPickup: 35,
+  healthDropChance: 0.3,     // chance a killed enemy drops a medkit
   ammoPickup: 24,
   pickupRadius: 0.6,
 
@@ -86,10 +110,10 @@ const CONFIG = {
     shootRange: 6.5,
     windup: 0.35,            // s standing still before first shot
     shotInterval: 0.85,
-    accuracy: 0.75,          // hit chance at point blank
-    accuracyFalloff: 0.075,  // lost per tile of distance
-    minAccuracy: 0.12,
-    damageMin: 6, damageMax: 13,
+    accuracy: 0.6,           // hit chance at point blank
+    accuracyFalloff: 0.07,   // lost per tile of distance
+    minAccuracy: 0.1,
+    damageMin: 3, damageMax: 7,
     groupAlertRadius: 7,     // an enemy that opens fire wakes nearby friends
     painTime: 0.22
   },
@@ -129,24 +153,24 @@ const MAP = [
   '#.###.#.....##T.###.S...LaehL.S#',
   '#...#....eT...#.#.#.....LLLLL.S#',
   '#.#.####....T##.#e#.S.h..e..a.S#',
-  '#a....#...#.......#.SSSSSSSSSSS#',
+  '#a....#...#.......#hSSSSSSSSSSS#',
   '#######.#.#.##T##T#.############',
   '#....e..#a....#.....a...#..h..##',
   '#.#####.#.###......#T#T.#.###.##',
   '#.#.....#...#.............#.#.##',
   '#.#.....##T.##..T..###..a...#.##',
-  '#.#.......T.#.......e.........##',
+  '#.#.......T.#.....h.e.........##',
   '#.#.e.T.#.#a#.###.###...T...####',
   '#.#.......#.#..e....#.......#.##',
   '#.###.#.#.#.##T.######T.#.T##.##',
-  '#...#.#.#.#...#.#.......#.#...##',
+  '#...#.#.#.#...#h#.......#.#...##',
   '#.#.#.#.#####.#.#.#######e#.#.##',
   '#.#.T.T...e...#.#.#.....#.#.T.##',
   '###.#.###T.....e#.#.###.#.###a##',
   '#a..#a..#...T...T.#.#...#...#.##',
-  '#....T#.##.....##.###.##......##',
+  '#....T#.##...h.##.###.##......##',
   '#.....#...#.#.....#...#.......##',
-  '#.P...###.#.TT#####.#.#.e.T.a.##',
+  '#.P...###.#hTT#####.#.#.e.T.a.##',
   '#.......h...#...a.............##',
   '################################',
   '################################',
@@ -437,6 +461,8 @@ function beep(f, dur, type, vol, slide) {
 }
 
 /* ====================== input ====================== */
+const settings = { sens: 1 };            // look sensitivity multiplier, set on the pause screen
+try { const v = parseFloat(localStorage.getItem('masher3d.sens')); if (v > 0) settings.sens = v; } catch (e) { /* storage blocked */ }
 const input = { keys: {}, jx: 0, jy: 0, look: 0, fireBtn: false, fireKey: false, fireMouse: false, useReq: false };
 const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
                 (window.matchMedia && matchMedia('(pointer:coarse)').matches);
@@ -459,7 +485,7 @@ function firstGesture() {
   } catch (e) { /* not allowed: fine */ }
 }
 function pressAnywhere() {
-  if (game.state === 'play' || game.state === 'loading' || game.state === 'error') return;
+  if (game.state === 'play' || game.state === 'paused' || game.state === 'loading' || game.state === 'error') return;
   if (game.state === 'title') { game.state = 'play'; return; }
   if (game.t > 0.7) { resetGame(); game.state = 'play'; }
 }
@@ -467,6 +493,7 @@ function pressAnywhere() {
 const touches = new Map();
 stage.addEventListener('pointerdown', e => {
   firstGesture();
+  if (game.state === 'paused') return;
   if (e.pointerType === 'mouse') {
     if (e.button !== 0) return;
     pressAnywhere();
@@ -494,7 +521,7 @@ stage.addEventListener('pointermove', e => {
     if (m < CONFIG.joyDeadzone) { input.jx = input.jy = 0; }
     else { const k = (m - CONFIG.joyDeadzone) / (1 - CONFIG.joyDeadzone) / m; input.jx = dx * k; input.jy = dy * k; }
   } else {
-    input.look += (e.clientX - t.lx) * CONFIG.touchTurnSens; t.lx = e.clientX;
+    input.look += (e.clientX - t.lx) * CONFIG.touchTurnSens * settings.sens; t.lx = e.clientX;
   }
 });
 function endPointer(e) {
@@ -506,7 +533,7 @@ function endPointer(e) {
 stage.addEventListener('pointerup', endPointer);
 stage.addEventListener('pointercancel', endPointer);
 document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement === stage) input.look += e.movementX * CONFIG.mouseSens;
+  if (document.pointerLockElement === stage && game.state === 'play') input.look += e.movementX * CONFIG.mouseSens * settings.sens;
 });
 function bindButton(el, onDown, onUp) {
   el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); firstGesture(); pressAnywhere();
@@ -518,6 +545,8 @@ bindButton(fireEl, () => { input.fireBtn = true; }, () => { input.fireBtn = fals
 bindButton(useEl, () => { input.useReq = true; }, () => {});
 window.addEventListener('keydown', e => {
   firstGesture();
+  if (e.code === 'Escape' || e.code === 'KeyP') { togglePause(); e.preventDefault(); return; }
+  if (game.state === 'paused') return;
   input.keys[e.code] = true;
   if (e.code === 'Space') input.fireKey = true;
   if (e.code === 'KeyE') input.useReq = true;
@@ -528,6 +557,41 @@ window.addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code =
 window.addEventListener('blur', () => { input.keys = {}; input.fireKey = input.fireMouse = input.fireBtn = false; });
 window.addEventListener('contextmenu', e => e.preventDefault());
 
+/* ====================== pause screen ====================== */
+const pauseEl = document.getElementById('pause'), pauseBtnEl = document.getElementById('pauseBtn');
+const sensEl = document.getElementById('sens'), sensValEl = document.getElementById('sensVal');
+let pauseBtnShown = false;
+function showSens() { sensEl.value = settings.sens; sensValEl.textContent = settings.sens.toFixed(2) + 'x'; }
+function setPaused(p) {
+  if (p && game.state !== 'play') return;
+  if (!p && game.state !== 'paused') return;
+  game.state = p ? 'paused' : 'play';
+  pauseEl.hidden = !p;
+  input.jx = input.jy = input.look = 0; input.keys = {};
+  input.fireBtn = input.fireKey = input.fireMouse = false;
+  touches.clear(); joyEl.style.display = 'none';
+  fireEl.classList.remove('on'); useEl.classList.remove('on');
+  if (p) { showSens(); if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock(); }
+}
+function togglePause() { if (game.state === 'play') setPaused(true); else if (game.state === 'paused') setPaused(false); }
+window.togglePause = togglePause;
+window.onAndroidBack = () => {                 // Android back button: pause / resume, exit from the menus
+  if (game.state === 'play' || game.state === 'paused') { togglePause(); return 'handled'; }
+  return 'exit';
+};
+pauseBtnEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setPaused(true); });
+document.getElementById('resume').addEventListener('click', () => setPaused(false));
+document.getElementById('restart').addEventListener('click', () => { resetGame(); setPaused(false); });
+sensEl.addEventListener('input', () => {
+  settings.sens = parseFloat(sensEl.value) || 1; showSens();
+  try { localStorage.setItem('masher3d.sens', String(settings.sens)); } catch (e) { /* storage blocked */ }
+});
+document.addEventListener('pointerlockchange', () => {   // Esc releases the mouse on desktop: treat it as pause
+  if (!document.pointerLockElement && game.state === 'play' && !isTouch) setPaused(true);
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+showSens();
+
 /* ====================== game logic ====================== */
 function updatePlayer(dt) {
   const k = input.keys;
@@ -535,7 +599,7 @@ function updatePlayer(dt) {
   if (k.KeyW || k.ArrowUp) fwd += 1; if (k.KeyS || k.ArrowDown) fwd -= 1;
   if (k.KeyD) str += 1; if (k.KeyA) str -= 1;
   let turn = input.look; input.look = 0;
-  if (k.ArrowRight) turn += CONFIG.keyTurnSpeed * dt; if (k.ArrowLeft) turn -= CONFIG.keyTurnSpeed * dt;
+  if (k.ArrowRight) turn += CONFIG.keyTurnSpeed * settings.sens * dt; if (k.ArrowLeft) turn -= CONFIG.keyTurnSpeed * settings.sens * dt;
   player.a += turn;
   fx.sway = fx.sway * 0.85 + clamp(turn / Math.max(dt, 1e-3), -6, 6) * 0.15;
   const m = Math.hypot(fwd, str);
@@ -583,7 +647,15 @@ function fireWeapon() {
 }
 function hurtEnemy(e, dmg) {
   e.hp -= dmg;
-  if (e.hp <= 0) { e.state = 'dead'; e.deadT = 0; game.kills++; beep(240, 0.18, 'square', 0.05, -150); return; }
+  if (e.hp <= 0) {
+    e.state = 'dead'; e.deadT = 0; game.kills++; beep(240, 0.18, 'square', 0.05, -150);
+    if (Math.random() < CONFIG.healthDropChance) {      // drop a medkit just in front of the body
+      const dx = player.x - e.x, dy = player.y - e.y, l = Math.hypot(dx, dy) || 1;
+      const p = { x: e.x + dx / l * 0.3, y: e.y + dy / l * 0.3, type: 'health', on: true };
+      if (!solidTile(p.x | 0, p.y | 0)) pickups.push(p);
+    }
+    return;
+  }
   e.painT = CONFIG.enemy.painTime; beep(300, 0.05, 'square', 0.03);
   if (e.state === 'idle') wakeEnemy(e);
   if (e.state === 'shoot') e.t = Math.max(e.t, 0.3);
@@ -830,7 +902,7 @@ function drawHUD() {
 }
 function drawOverlay() {
   const s = game.state;
-  if (s === 'play') return;
+  if (s === 'play' || s === 'paused') return;
   ctx.fillStyle = s === 'dead' ? 'rgba(80,0,0,0.6)' : 'rgba(0,0,0,0.58)'; ctx.fillRect(0, 0, W, H);
   if (s === 'loading') { text('LOADING', W / 2, H / 2, 20, '#d8d0a8', 'center'); return; }
   if (s === 'error') {
@@ -843,7 +915,7 @@ function drawOverlay() {
     text('MASHER-3D', W / 2, 92, 44, '#c8c090', 'center');
     text('VIETNAM  1966', W / 2, 118, 18, '#9a9a70', 'center');
     text('Find the tunnel hatch in the VC base camp.', W / 2, 152, 12, '#ccc', 'center');
-    text(isTouch ? 'Left thumb: move    Right drag: turn    FIRE button' : 'WASD move   Mouse/arrows turn   Space/click fire   E use', W / 2, 170, 11, '#aaa', 'center');
+    text(isTouch ? 'Left thumb: move    Right drag: turn    FIRE button' : 'WASD move   Mouse/arrows turn   Space/click fire   E use   Esc pause', W / 2, 170, 11, '#aaa', 'center');
     if ((performance.now() / 500 | 0) % 2) text(isTouch ? 'TAP TO START' : 'CLICK OR PRESS ENTER', W / 2, 222, 18, '#fff', 'center');
   } else if (s === 'dead') {
     text('KILLED IN ACTION', W / 2, 120, 34, '#ff5a40', 'center');
@@ -875,7 +947,9 @@ function frame(now) {
   if (dt > 0.05) dt = 0.05;
   const blocked = portraitBlocked();
   rotateEl.style.display = blocked ? 'flex' : 'none';
-  if (blocked) return;
+  const showBtn = game.state === 'play' && !blocked;
+  if (showBtn !== pauseBtnShown) { pauseBtnEl.style.display = showBtn ? 'flex' : 'none'; pauseBtnShown = showBtn; }
+  if (blocked) { if (game.state === 'play') setPaused(true); return; }
   game.t += dt;
   if (game.state === 'play') {
     game.time += dt;
@@ -883,7 +957,7 @@ function frame(now) {
   } else if (game.state === 'dead' || game.state === 'win') {
     updateDoors(dt); fx.hurt = Math.max(0, fx.hurt - dt * 2.2); fx.flash = 0;
     for (const e of enemies) if (e.state === 'dead') e.deadT += dt;
-  } else { input.look = 0; }
+  } else if (game.state !== 'paused') { input.look = 0; }
   render();
   if (location.hash === '#fps') {
     fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsShow = (fpsN / fpsAcc).toFixed(0) + ' fps  ' + (window.__renderMs || 0).toFixed(1) + ' ms'; fpsAcc = fpsN = 0; }

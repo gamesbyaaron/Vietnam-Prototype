@@ -75,8 +75,21 @@ public class MainActivity extends Activity {
         web.saveState(out);
     }
 
+    /** Back pauses or resumes the game; from the title or end screens it leaves the app. */
+    @SuppressWarnings("deprecation")
     @Override
-    protected void onPause() { web.onPause(); super.onPause(); }
+    public void onBackPressed() {
+        web.evaluateJavascript("window.onAndroidBack ? window.onAndroidBack() : 'exit'", result -> {
+            if (result == null || result.contains("exit")) finish();
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        web.evaluateJavascript("window.togglePause && G.game.state === 'play' && togglePause()", null);
+        web.onPause();
+        super.onPause();
+    }
 
     @Override
     protected void onResume() { super.onResume(); web.onResume(); hideSystemBars(); }
