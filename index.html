@@ -248,11 +248,13 @@ function indexImage(im, sx, sy, w, h) {   // -> {w, h, data: column-major palett
   }
   return { w, h, data, solidFrom };
 }
+const EMB = window.EMBEDDED_ART || null;  // set by tools/build_standalone.py: art packed into the page
 async function loadArtImage(file) {      // sprites/<file> overrides art/<file>
+  if (EMB && EMB.files[file]) return loadImage(EMB.files[file]);
   try { return await loadImage('sprites/' + file); } catch (e) { return loadImage('art/' + file); }
 }
 async function loadArt() {
-  manifest = await (await fetch('art/manifest.json')).json();
+  manifest = EMB ? EMB.manifest : await (await fetch('art/manifest.json')).json();
   buildColormaps(manifest.palette);
   const ppt = manifest.ppt;
   const jobs = [];
