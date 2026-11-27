@@ -36,7 +36,8 @@ Art
 
 Target: Doom / Blood-era quality, made the way those games were made.
 • Walls and plants: CC0 photos (ambientCG, Poly Haven) cut up and layered by tools/build_textures.py. Four foliage wall variants with ragged see-through tops, mossy tree trunks, sandbags, log bunker walls, a bamboo door.
-• Trail decoration: ferns, broadleaf plants, grass tufts, bamboo clumps and hanging vines, placed along trail edges in code (non-blocking).
+• Organic walls: foliage surfaces bulge in and out and outside corners are rounded off (drawing only; collision is still the grid). Tree trunks are round, with round collision, and seal wall lines.
+• Trail decoration: undergrowth clumps line every trail edge and inside corner, plus ferns, broadleaf plants, grass tufts, bamboo clumps and hanging vines (all non-blocking).
 • Enemy, M16, pickups and exit hatch: simple 3D models posed and rendered from 8 angles by tools/models.html, the way id photographed clay models. The soldier has idle, 4-frame walk, aim, fire, pain and a 4-frame death.
 • Everything shares one 255-colour palette and a warm, slightly faded colour grade so it reads as one world.
 • Lighting: distance fog to dark green, darker trails and brighter clearings, darker north/south faces, the muzzle flash lights up the jungle around you, and a vignette.

@@ -27,6 +27,7 @@ DECO = {    # name -> (raw file, anchor, top height for hanging things)
     'tuft0': ('deco_tuft0', 'floor'), 'tuft1': ('deco_tuft1', 'floor'),
     'vine0': ('deco_vine0', 'ceiling'), 'vine1': ('deco_vine1', 'ceiling'),
     'bamboo': ('deco_bamboo', 'floor'),
+    'brush0': ('deco_brush0', 'floor'), 'brush1': ('deco_brush1', 'floor'), 'brush2': ('deco_brush2', 'floor'),
 }
 ENEMY_ROWS = ['idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain']
 DEATHS = ['death1', 'death2', 'death3', 'death4']

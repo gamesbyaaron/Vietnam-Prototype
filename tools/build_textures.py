@@ -273,6 +273,36 @@ def bamboo(name, seed):
             paste(c, a, x0 + (h) * lean + rnd.uniform(-16, 16), top + rnd.uniform(0, 40), wrap=False)
     save(c, name)
 
+def brush(name, sets, seed, W=160, H=104):
+    """A dense clump of undergrowth: a ragged dome of leaves, dark at the base and inside."""
+    rnd = random.Random(seed)
+    c = np.zeros((H, W, 4), np.float32)
+    allp = [p for s in sets for p in leaves[s]]
+    # silhouette: a lumpy dome, several overlapping humps
+    humps = []
+    for _ in range(4):
+        r = rnd.uniform(0.2, 0.34) * W
+        humps.append((rnd.uniform(r + 14, W - r - 14), rnd.uniform(0.45, 0.82) * H, r))
+    def inside(x, y):
+        return any(((x - hx) / r) ** 2 + ((y - (H - 2)) / (hy)) ** 2 <= 1 for hx, hy, r in humps)
+    layers = [(0.14, 420, (12, 26)), (0.24, 300, (14, 32)), (0.38, 190, (16, 36)), (0.55, 90, (18, 40))]
+    for br, n, (lo, hi) in layers:
+        k = 0
+        while k < n:
+            x, y = rnd.uniform(0, W), rnd.uniform(0, H)
+            if not inside(x, y): continue
+            lit = br * (0.55 + 0.6 * (1 - y / H)) * rnd.uniform(0.75, 1.2)
+            a = prep(rnd.choice(allp), rnd.uniform(lo, hi), rnd.uniform(0, 360), lit, tint=(0.62, 0.95, 0.66), flip=rnd.random() < .5)
+            paste(c, a, x, y, wrap=False); k += 1
+    # solid dark core so the clump never looks hollow
+    core = np.zeros((H, W), bool)
+    for y in range(H):
+        for x in range(W):
+            if inside(x * 1.0, y * 1.0) and all(inside(x + dx, y + dy) for dx, dy in ((9, 0), (-9, 0), (0, -9))):
+                core[y, x] = True
+    c[core & (c[:, :, 3] < 0.5)] = (0.012, 0.03, 0.016, 1.0)
+    save(c, name)
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     leaves = {}
@@ -293,4 +323,7 @@ if __name__ == '__main__':
     tuft('deco_tuft0', 13); tuft('deco_tuft1', 14)
     vine('deco_vine0', 15); vine('deco_vine1', 16)
     bamboo('deco_bamboo', 17)
+    brush('deco_brush0', ['LeafSet004', 'LeafSet023', 'LeafSet024'], 18)
+    brush('deco_brush1', ['LeafSet025', 'LeafSet018', 'LeafSet019'], 19)
+    brush('deco_brush2', ['LeafSet022', 'LeafSet029', 'LeafSet004'], 20)
     print('textures + decorations written to', OUT)

@@ -129,6 +129,10 @@ const CONFIG = {
   clearingLight: 1.15,       // ... and in open clearings (sun through the canopy)
   sideShade: 0.8,            // walls facing north/south are a bit darker
   maxWallHits: 4,            // see-through foliage tops: walls drawn per screen column
+  wallBulge: 0.3,            // foliage surfaces bulge in and out by up to this much (tiles)
+  cornerRound: 0.45,         // how far outside corners of brush are rounded off (tiles)
+  trunkRadius: [0.5, 0.56],  // tree trunks are round; radius range in tiles (>= 0.5 seals wall lines)
+  edgeBrush: 1.0,            // bush clumps along trail edges (0 = none)
   decorDensity: 1.0,         // ferns, grass, vines, bamboo (0 = none)
 
   doorSpeed: 2.2,            // open fraction / s
@@ -194,6 +198,9 @@ const colD = new Float32Array(W * MAXH), colCover = new Float32Array(W * MAXH), 
 
 const grid = new Uint8Array(MW * MH);       // 0 open, 1 wall, 2 door
 const wallTex = new Array(MW * MH).fill(null);
+const KIND_FOLIAGE = 1, KIND_TRUNK = 2, KIND_OTHER = 3;
+const wallKind = new Uint8Array(MW * MH);
+const trunkCx = new Float32Array(MW * MH), trunkCy = new Float32Array(MW * MH), trunkR = new Float32Array(MW * MH);
 const doorAt = new Array(MW * MH).fill(null);
 const light = new Float32Array(MW * MH);
 let doors = [], enemies = [], pickups = [], decor = [];
@@ -210,6 +217,14 @@ function mulberry(a) {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
+}
+function hash32(i) {
+  i = Math.imul(i ^ 0x27d4eb2d, 0x165667b1); i ^= i >>> 15; i = Math.imul(i, 0x85ebca6b); i ^= i >>> 13;
+  return (i >>> 0) / 4294967296;
+}
+function vnoise(x, seed) {               // smooth 1D value noise in 0..1
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return hash32(i * 374761 + seed) * (1 - u) + hash32((i + 1) * 374761 + seed) * u;
 }
 function fogF(d) {
   const f = (d - CONFIG.fogStart) / (CONFIG.fogDist - CONFIG.fogStart);
@@ -310,11 +325,14 @@ async function loadArt() {
 /* ====================== level ====================== */
 function loadLevel() {
   doors = []; enemies = []; pickups = [];
-  doorAt.fill(null); grid.fill(0); wallTex.fill(null);
+  doorAt.fill(null); grid.fill(0); wallTex.fill(null); wallKind.fill(0);
   const pick = mulberry(1966);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const ch = MAP[y][x], i = y * MW + x;
-    const wall = k => { grid[i] = 1; const v = ART.walls[k]; wallTex[i] = v[(pick() * v.length) | 0]; };
+    const wall = k => { grid[i] = 1; const v = ART.walls[k]; wallTex[i] = v[(pick() * v.length) | 0];
+      wallKind[i] = k === 'foliage' ? KIND_FOLIAGE : k === 'trunk' ? KIND_TRUNK : KIND_OTHER;
+      if (k === 'trunk') { const [r0, r1] = CONFIG.trunkRadius; trunkR[i] = r0 + (r1 - r0) * pick();
+        trunkCx[i] = x + 0.5 + (pick() - 0.5) * 0.06; trunkCy[i] = y + 0.5 + (pick() - 0.5) * 0.06; } };
     if (ch === '#') wall('foliage');
     else if (ch === 'T') wall('trunk');
     else if (ch === 'S') wall('sandbag');
@@ -360,13 +378,30 @@ function placeDecor() {                   // plants hug the trail edges so the p
     if (Math.abs(x + 0.5 - startPos.x) + Math.abs(y + 0.5 - startPos.y) < 1) continue;
     const camp = x >= 20 && y <= 11;
     const walls = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[(y + dy) * MW + x + dx] === 1);
-    if (walls.length && r() < (camp ? 0.12 : 0.85) * D) {
+    if (walls.length && r() < (camp ? 0.12 : 0.5) * D) {
       const [dx, dy] = walls[(r() * walls.length) | 0], j = (r() - 0.5) * 0.6;
       const roll = r();
       const kind = camp ? 'tuft' + ((r() * 2) | 0)
         : roll < 0.32 ? 'fern' + ((r() * 2) | 0) : roll < 0.55 ? 'broadleaf' + ((r() * 2) | 0) : roll < 0.9 ? 'tuft' + ((r() * 2) | 0) : 'bamboo';
       const scale = kind === 'bamboo' ? 1.0 : kind.startsWith('broadleaf') ? 0.7 + r() * 0.2 : kind.startsWith('fern') ? 0.62 + r() * 0.2 : 0.55 + r() * 0.2;
       add(kind, x + 0.5 + dx * 0.36 + (dy ? j : 0), y + 0.5 + dy * 0.36 + (dx ? j : 0), scale);
+    }
+    // undergrowth clumps along every edge of the trail, so walls never meet the mud in a straight line
+    if (CONFIG.edgeBrush > 0) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = (y + dy) * MW + x + dx;
+      if (grid[ni] !== 1 || wallKind[ni] === KIND_OTHER) continue;
+      const n = 1 + (r() < 0.55 * CONFIG.edgeBrush ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        const along = (n === 1 ? 0 : (k - 0.5) * 0.55) + (r() - 0.5) * 0.3;
+        const out = wallKind[ni] === KIND_TRUNK ? 0.3 : 0.44 + r() * 0.06;   // hug the wall line (trunks: ring the base)
+        add('brush' + ((r() * 3) | 0), x + 0.5 + dx * out + (dy ? along : 0), y + 0.5 + dy * out + (dx ? along : 0), 0.55 + r() * 0.3);
+      }
+    }
+    // inside corners get an extra clump to soften the right angle
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (CONFIG.edgeBrush <= 0 || camp) break;
+      if (grid[y * MW + x + dx] === 1 && grid[(y + dy) * MW + x] === 1 && r() < 0.8 * CONFIG.edgeBrush)
+        add('brush' + ((r() * 3) | 0), x + 0.5 + dx * 0.36, y + 0.5 + dy * 0.36, 0.7 + r() * 0.25);
     }
     if (!camp && r() < 0.2 * D) add('vine' + ((r() * 2) | 0), x + 0.2 + r() * 0.6, y + 0.2 + r() * 0.6, 0.55 + r() * 0.2);
     if (!camp && r() < 0.18 * D) add('tuft' + ((r() * 2) | 0), x + 0.25 + r() * 0.5, y + 0.25 + r() * 0.5, 0.4 + r() * 0.15);
@@ -396,9 +431,24 @@ function opaqueTile(tx, ty) {
   const g = grid[ty * MW + tx];
   return g === 1 || (g === 2 && doorAt[ty * MW + tx].open < 0.5);
 }
+function solidFor(tx, ty, x, y, r) {      // tile test, but tree trunks are circles
+  if (tx >= 0 && ty >= 0 && tx < MW && ty < MH && wallKind[ty * MW + tx] === KIND_TRUNK) {
+    const i = ty * MW + tx, dx = x - trunkCx[i], dy = y - trunkCy[i], rr = trunkR[i] + r;
+    return dx * dx + dy * dy < rr * rr;
+  }
+  return solidTile(tx, ty);
+}
 function hitsSolid(x, y, r) {
-  return solidTile((x - r) | 0, (y - r) | 0) || solidTile((x + r) | 0, (y - r) | 0) ||
-         solidTile((x - r) | 0, (y + r) | 0) || solidTile((x + r) | 0, (y + r) | 0);
+  const x0 = (x - r) | 0, x1 = (x + r) | 0, y0 = (y - r) | 0, y1 = (y + r) | 0;
+  return solidFor(x0, y0, x, y, r) || solidFor(x1, y0, x, y, r) || solidFor(x0, y1, x, y, r) || solidFor(x1, y1, x, y, r);
+}
+function opaqueAt(x, y) {                  // line of sight / bullets: trunks block only inside their circle
+  const tx = x | 0, ty = y | 0;
+  if (tx >= 0 && ty >= 0 && tx < MW && ty < MH && wallKind[ty * MW + tx] === KIND_TRUNK) {
+    const i = ty * MW + tx, dx = x - trunkCx[i], dy = y - trunkCy[i];
+    return dx * dx + dy * dy < trunkR[i] * trunkR[i];
+  }
+  return opaqueTile(tx, ty);
 }
 function tryMove(o, dx, dy, r) {
   if (dx && !hitsSolid(o.x + dx, o.y, r)) o.x += dx;
@@ -406,11 +456,11 @@ function tryMove(o, dx, dy, r) {
 }
 function los(x0, y0, x1, y1) {
   const dx = x1 - x0, dy = y1 - y0, n = Math.ceil(Math.hypot(dx, dy) / 0.15);
-  for (let i = 1; i < n; i++) if (opaqueTile((x0 + dx * i / n) | 0, (y0 + dy * i / n) | 0)) return false;
+  for (let i = 1; i < n; i++) if (opaqueAt(x0 + dx * i / n, y0 + dy * i / n)) return false;
   return true;
 }
 function rayDist(x, y, dx, dy) {
-  for (let d = 0.05; d < 40; d += 0.05) if (opaqueTile((x + dx * d) | 0, (y + dy * d) | 0)) return d;
+  for (let d = 0.05; d < 40; d += 0.05) if (opaqueAt(x + dx * d, y + dy * d)) return d;
   return 40;
 }
 
@@ -754,7 +804,7 @@ function castRays() {
     let sx, sy, sdx, sdy;
     if (rdx < 0) { sx = -1; sdx = (px - mx) * ddx; } else { sx = 1; sdx = (mx + 1 - px) * ddx; }
     if (rdy < 0) { sy = -1; sdy = (py - my) * ddy; } else { sy = 1; sdy = (my + 1 - py) * ddy; }
-    let n = 0, cover = H, side = 0;
+    let n = 0, cover = H, side = 0, inBrush = false;
     for (let step = 0; step < 64; step++) {
       if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
       if (mx < 0 || my < 0 || mx >= MW || my >= MH) break;
@@ -762,25 +812,72 @@ function castRays() {
       if (!g) continue;
       let perp = side === 0 ? sdx - ddx : sdy - ddy;
       if (perp > CONFIG.fogDist + 2) break;
-      let wallX = side === 0 ? py + perp * rdy : px + perp * rdx; wallX -= Math.floor(wallX);
-      let u = wallX;
-      if (g === 2) { const o = doorAt[i].open; if (wallX < o) continue; u = wallX - o; }
+      const kind = wallKind[i], T = wallTex[i];
+      let u, hw = T.hw, shade = 1, lightI;
+      if (kind === KIND_TRUNK) {
+        // round tree: ray / circle intersection inside this tile
+        const ox = px - trunkCx[i], oy = py - trunkCy[i], r = trunkR[i];
+        const A = rdx * rdx + rdy * rdy, B = 2 * (rdx * ox + rdy * oy), Cc = ox * ox + oy * oy - r * r;
+        const disc = B * B - 4 * A * Cc;
+        if (disc < 0) continue;
+        let t = (-B - Math.sqrt(disc)) / (2 * A);
+        const tExit = Math.min(rdx > 0 ? (mx + 1 - px) / rdx : rdx < 0 ? (mx - px) / rdx : 1e9, rdy > 0 ? (my + 1 - py) / rdy : rdy < 0 ? (my - py) / rdy : 1e9);
+        if (t > tExit) continue;                       // passes beside the trunk
+        if (t < perp) t = perp;                        // trunk bulges past the tile edge: clip flat
+        perp = t;
+        const nx = (ox + t * rdx) / r, ny = (oy + t * rdy) / r;
+        u = (Math.atan2(ny, nx) / (2 * Math.PI) + 0.5) * 2; u -= Math.floor(u);
+        const facing = -(nx * rdx + ny * rdy) / Math.sqrt(A);   // 1 = facing the camera, 0 = edge-on
+        shade = 0.35 + 0.65 * Math.max(0, facing);
+        lightI = i;
+      } else {
+        let wallX = side === 0 ? py + perp * rdy : px + perp * rdx;
+        if (kind === KIND_FOLIAGE && inBrush) { inBrush = false; }   // ray already inside the brush mass: flat inner face
+        else if (kind === KIND_FOLIAGE) {
+          // bulging surface: push the hit point into the brush by a smooth noise amount,
+          // more near outside corners so corners read as rounded clumps
+          const plane = side === 0 ? (rdx > 0 ? mx : mx + 1) : (rdy > 0 ? my : my + 1);
+          const seed = (plane * 7919 + (side ? 104729 : 0) + ((side === 0 ? rdx : rdy) > 0 ? 3 : 0)) | 0;
+          let d = CONFIG.wallBulge * (0.25 + 0.75 * (0.6 * vnoise(wallX * 2.3, seed) + 0.4 * vnoise(wallX * 5.7, seed + 17)));
+          const f = wallX - Math.floor(wallX), R = CONFIG.cornerRound;
+          const endA = side === 0 ? grid[(my - 1) * MW + mx] !== 1 : grid[my * MW + mx - 1] !== 1;
+          const endB = side === 0 ? grid[(my + 1) * MW + mx] !== 1 : grid[my * MW + mx + 1] !== 1;
+          if (endA && f < R) d += R * ((R - f) / R) ** 2;
+          if (endB && f > 1 - R) d += R * ((f - 1 + R) / R) ** 2;
+          const comp = Math.abs(side === 0 ? rdx : rdy);
+          let t = perp + d / Math.max(comp, 0.05);
+          const tExit = Math.min(rdx > 0 ? (mx + 1 - px) / rdx : rdx < 0 ? (mx - px) / rdx : 1e9, rdy > 0 ? (my + 1 - py) / rdy : rdy < 0 ? (my - py) / rdy : 1e9);
+          if (t > tExit) {
+            const ex = px + (tExit + 1e-3) * rdx, ey = py + (tExit + 1e-3) * rdy;
+            if (grid[(ey | 0) * MW + (ex | 0)] !== 0) inBrush = true;  // carries on into the neighbouring brush block
+            continue;                                                  // or slips past a rounded corner
+          }
+          perp = t;
+          const hx = px + t * rdx, hy = py + t * rdy;
+          wallX = side === 0 ? hy : hx;
+          hw = T.hw * (1 + 0.16 * (vnoise(wallX * 1.6, seed + 99) - 0.5) * 2);   // uneven top
+        }
+        wallX -= Math.floor(wallX);
+        u = wallX;
+        if (g === 2) { const o = doorAt[i].open; if (wallX < o) continue; u = wallX - o; }
+        shade = side ? CONFIG.sideShade : 1;
+        lightI = (side === 1 ? my - sy : my) * MW + (side === 0 ? mx - sx : mx);
+      }
       if (perp < 0.04) perp = 0.04;
-      const T = wallTex[i], sc = PROJ / perp;
+      const sc = PROJ / perp;
       let tx = (u * T.w) | 0;
-      if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = T.w - 1 - tx;
+      if (kind !== KIND_TRUNK && ((side === 0 && rdx > 0) || (side === 1 && rdy < 0))) tx = T.w - 1 - tx;
       tx = clamp(tx, 0, T.w - 1);
-      const top = HALF - (T.hw - EYE) * sc, bot = HALF + EYE * sc;
+      const top = HALF - (hw - EYE) * sc, bot = HALF + EYE * sc, rowsPerTile = T.h / hw;
       if (top < cover && n < MAXH) {
-        const lx = side === 0 ? mx - sx : mx, ly = side === 1 ? my - sy : my;
-        let b = light[ly * MW + lx] * (side ? CONFIG.sideShade : 1);
+        let b = light[lightI] * shade;
         if (flashB) b += flashB * Math.max(0, 1 - perp / 5);
         hitT[n] = T; hitX[n] = tx; hitD[n] = perp; hitTop[n] = top; hitBot[n] = bot; hitClip[n] = cover;
-        hitBase[n] = shadeBase(b, perp); hitRow0[n] = T.ppt / sc;      // texture rows per screen row
+        hitBase[n] = shadeBase(b, perp); hitRow0[n] = rowsPerTile / sc;   // texture rows per screen row
         colD[x * MAXH + n] = perp;
         n++;
       }
-      const solidY = top + T.solidFrom[tx] * (sc / T.ppt);
+      const solidY = top + T.solidFrom[tx] * (sc / rowsPerTile);
       if (solidY < cover) cover = solidY;
       if (n > 0) colCover[x * MAXH + n - 1] = cover;
       if (cover <= 0 || n >= MAXH) break;
@@ -815,8 +912,9 @@ function enemyFrame(e, viewAng) {
   return ART.enemyFrames[row][k];
 }
 function pushSprite(x, y, t, w, h, z0, bright) {
-  const d = (x - player.x) ** 2 + (y - player.y) ** 2;
+  const rx = x - player.x, ry = y - player.y, d = rx * rx + ry * ry;
   if (d > (CONFIG.fogDist + 1) ** 2) return;
+  if (rx * Math.cos(player.a) + ry * Math.sin(player.a) < -w) return;   // behind the camera
   drawList.push({ x, y, t, w, h, z0, b: bright, d });
 }
 function drawSprites() {
