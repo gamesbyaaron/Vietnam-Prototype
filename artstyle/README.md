@@ -43,13 +43,14 @@ forest and the Chu Pong massif behind; five VC riflemen stand posed stepping out
 with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
 elephant grass give cover in the lane.
 
-**Gameplay:** five waves (5, 7, 9, 11, 14 riflemen). They spawn behind the north tree line, come
+**Gameplay:** five waves of 12, 16, 21, 26 and 30 enemies. The mix shifts from melee to rifles: rushers to
+riflemen 2:1 in wave 1, then 1:1, 1:2, 1:3 and 1:4 (`CONFIG.waves`, `CONFIG.meleeRatio`). They spawn behind the north tree line, come
 out through the two trail openings, fan out down the lane and alternate between advancing and
 stopping to shoot. Your M16 fires on its own whenever the reticle is over an enemy you can see
 (the reticle turns red); Fire/Space/click still fire manually. One hit kills; enemies hit for 3-7
 and miss more at range. Mounds, trees, rock and the Huey block shots both ways. Walk to the crates
 by the Huey to refill ammo; medkits by the Huey and dropped by 30% of kills. Hold all five waves
-to win. Machete rushers (bare-headed, red headband) mix into every wave (1, 2, 3, 3, 5): they sprint
+to win. Machete rushers (bare-headed, red headband) are in every wave (8, 8, 7, 7, 6): they sprint
 straight at you at 9.2 m/s, a little faster than you run (8.5), and swing for 12-18 when in reach,
 so you have to turn and shoot rather than outrun them. One hit kills them too. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
 
