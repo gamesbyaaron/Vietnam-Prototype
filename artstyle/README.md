@@ -37,8 +37,9 @@ in `tools/artstyle/build_art.py`.
 
 A map built from a layout sketch in the same style: LZ X-Ray, November 1965. A 25 x 55 m lane of
 dry-season grass and red earth, boxed in by scrub-forest tree lines on both sides and the south end.
-The enemy spawn is a draw at the north end with rock banks either side and the Chu Pong massif
-rising behind it; five VC riflemen stand posed in it. A UH-1D Huey sits on the LZ at the south end
+The north end is a tree line (enemies will come out of it, through two trail openings) flanked by
+raised rock shoulders and cliffs that take the corners and run a little way down each side, with
+forest and the Chu Pong massif behind; five VC riflemen stand posed stepping out of it. A UH-1D Huey sits on the LZ at the south end
 with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
 elephant grass give cover in the lane. Walk-around only.
 

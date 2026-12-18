@@ -188,32 +188,38 @@ function worldBox(w, h, d, file, x, y, z, scale, ry) {
   const m = new THREE.Mesh(geo, lambert(file)); m.position.set(x, y + h / 2, z); if (ry) m.rotation.y = ry; scene.add(m); return m;
 }
 
-/* ---- terrain: the lane is flat; scrub-forest tree lines on three sides; rock banks around the
-        spawn draw to the north, rising into the Chu Pong massif behind it ---- */
+/* ---- terrain: the lane is flat with scrub-forest tree lines down both sides and across the south.
+        The north end is a tree line (the enemies come out of it) flanked by raised rock shoulders
+        and cliffs that take the corners and run a little way down each side; forest and then the
+        Chu Pong massif rise behind it ---- */
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const bump = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
-const LANE = { x0: -12.5, x1: 12.5, z0: -38, zSpawn: -27.5, z1: 27.5 };
+const LANE = { x0: -12.5, x1: 12.5, z0: -30.5, z1: 27.5 };
 function westEdge(z) { return LANE.x0 + (fbm(z * 0.17, 41) - 0.5) * 2.6 + 1.8 * bump(z, -8, 2.5) + 1.4 * bump(z, 12, 2.2); }
 function eastEdge(z) { return LANE.x1 + (fbm(z * 0.17, 43) - 0.5) * 2.6 - 2.0 * bump(z, 3, 2.4) - 1.2 * bump(z, -18, 2.0); }
 function southEdge(x) { return LANE.z1 + (fbm(x * 0.2, 45) - 0.5) * 2.0; }
-function northEdge(x) { return LANE.z0 + (fbm(x * 0.2, 47) - 0.5) * 2.2 - 2.5 * bump(x, 0, 4); }   // the draw runs back into the hill
+function northEdge(x) { return LANE.z0 + (fbm(x * 0.2, 47) - 0.5) * 1.6 + 4.5 * smooth(6.5, 10, Math.abs(x)); }   // rock shoulders jut in at the corners
+function northRock(x) { return smooth(5.5, 8, Math.abs(x)); }      // 0 = the tree line in the middle, 1 = rock
+const SPAWN_GAPS = [0.5, -3.8];                                   // trail openings in the north tree line
 function bankProfile(d, x, z, H) {
   return H * smooth(0, 1.3 + fbm(x * 0.3, z * 0.3) * 1.0, d) + smooth(1.2, 5, d) * (fbm(x * 0.35, z * 0.35) - 0.3) * 2.2;
 }
-function rockness(z) { return 1 - smooth(-28.5, -24.5, z); }      // banks only around the spawn draw
+function rockness(z) { return 1 - smooth(-24, -18, z); }          // the side cliffs run from the north end to about z -20
 function pastEdge(x, z) { return Math.max(x - eastEdge(z), westEdge(z) - x, z - southEdge(x), northEdge(x) - z); }
 function heightAt(x, z) {
   let h = 0;
   const rk = rockness(z);
   const dW = westEdge(z) - x, dE = x - eastEdge(z), dN = northEdge(x) - z, dS = z - southEdge(x);
-  // rock banks either side of the spawn draw and across its back
+  // raised ground and cliffs down the sides at the north end
   if (rk > 0) {
-    if (dW > 0) h = Math.max(h, bankProfile(dW, x, z, 2.2 + 3 * fbm(x * 0.13, z * 0.13)) * rk);
-    if (dE > 0) h = Math.max(h, bankProfile(dE, x, z, 2.2 + 3 * fbm(x * 0.13 + 5, z * 0.13)) * rk);
+    if (dW > 0) h = Math.max(h, bankProfile(dW, x, z, 2.5 + 3.5 * fbm(x * 0.13, z * 0.13)) * rk);
+    if (dE > 0) h = Math.max(h, bankProfile(dE, x, z, 2.5 + 3.5 * fbm(x * 0.13 + 5, z * 0.13)) * rk);
   }
-  if (dN > 0) h = Math.max(h, bankProfile(dN, x, z, 3 + 2 * fbm(x * 0.15, 3)) + smooth(4, 40, dN) * 18);
-  // gentle forest floor rising behind the tree lines
-  const back = Math.max(dW, dE, dS);
+  // rock shoulders either side of the north tree line, climbing back into the hills
+  const nr = northRock(x);
+  if (dN > 0 && nr > 0) h = Math.max(h, (bankProfile(dN, x, z, 4 + 3 * fbm(x * 0.15, 3)) + smooth(3, 30, dN) * 10) * nr);
+  // gentle forest floor rising behind the tree lines (and behind the north tree line)
+  const back = Math.max(dW, dE, dS, dN);
   if (back > 7) h = Math.max(h, Math.pow(Math.min(1, (back - 7) / 22), 1.5) * (6 + fbm(x * 0.08, z * 0.08) * 10));
   // the Chu Pong massif to the north
   if (z < -55) h = Math.max(h, smooth(-55, -125, z) * (55 + fbm(x * 0.03, z * 0.03) * 40) + (fbm(x * 0.1, z * 0.1) - 0.5) * 6);
@@ -387,8 +393,13 @@ function buildLZ() {
   const bushK = () => 'bush' + ((rnd() * 3) | 0);
   const grassK = () => 'egrass' + ((rnd() * 2) | 0);
   // scrub-forest tree line: elephant grass and brush at the foot, trees in several depths behind
-  function treeLine(x, z, nx, nz, tx, tz, step) {
+  function treeLine(x, z, nx, nz, tx, tz, step, open) {
     const j = () => (rnd() - 0.5) * step;
+    if (open) {                              // a trail opening: only the dark depths, so it reads as a way in
+      addSprite('bush2', x + tx * j() + nx * 4.5, z + tz * j() + nz * 4.5, { scale: 1.4, tint: 0.42 });
+      addSprite(tree(), x + tx * j() + nx * (5.5 + rnd() * 2), z + tz * j() + nz * (5.5 + rnd() * 2), { scale: 1.1, tint: 0.45 });
+      return;
+    }
     addSprite(grassK(), x + tx * j() - nx * 0.3, z + tz * j() - nz * 0.3, { scale: 0.8 + rnd() * 0.4, tint: 0.92 });
     addSprite(bushK(), x + tx * j() + nx * 0.2, z + tz * j() + nz * 0.2, { scale: 0.75 + rnd() * 0.35, tint: 0.86 });
     addSprite(tree(), x + tx * j() + nx * (1.0 + rnd() * 0.6), z + tz * j() + nz * (1.0 + rnd() * 0.6), { scale: 0.8 + rnd() * 0.45, tint: 0.86 });
@@ -400,22 +411,28 @@ function buildLZ() {
     addSprite(tree(), x + tx * j() + nx * (6.8 + rnd() * 2), z + tz * j() + nz * (6.8 + rnd() * 2), { scale: 1.1 + rnd() * 0.5, tint: 0.48 });
     if (rnd() < 0.6) addSprite(tree(), x + tx * j() + nx * (9.5 + rnd() * 2), z + tz * j() + nz * (9.5 + rnd() * 2), { scale: 1.2 + rnd() * 0.4, tint: 0.42 });
   }
-  for (let z = -25.5; z <= 28.5; z += 1.5) { treeLine(westEdge(z), z, -1, 0, 0, 1, 1.5); treeLine(eastEdge(z), z, 1, 0, 0, 1, 1.5); }
+  for (let z = -19.5; z <= 28.5; z += 1.5) { treeLine(westEdge(z), z, -1, 0, 0, 1, 1.5); treeLine(eastEdge(z), z, 1, 0, 0, 1, 1.5); }
   for (let x = -12; x <= 12; x += 1.5) treeLine(x, southEdge(x), 0, 1, 1, 0, 1.5);
-  // the spawn draw: trees on the rock banks either side and up the slope behind
-  for (let z = -40; z <= -25; z += 2.2) for (const side of [-1, 1]) {
+  // north: the tree line the enemies come out of, with two trail openings
+  for (let x = -7.5; x <= 7.5; x += 1.5) {
+    const open = SPAWN_GAPS.some(g => Math.abs(x - g) < 0.8);
+    treeLine(x, northEdge(x), 0, -1, 1, 0, 1.5, open);
+  }
+  // rock shoulders and side cliffs: plants at their foot, trees standing on top and behind
+  for (let x = -16; x <= 16; x += 1.8) {
+    if (Math.abs(x) < 6.2) continue;
+    const n = northEdge(x);
+    if (rnd() < 0.6) addSprite(rnd() < 0.5 ? bushK() : grassK(), x + (rnd() - 0.5), n + 0.2, { scale: 0.7 + rnd() * 0.3, tint: 0.85 });
+    addSprite(tree(), x + (rnd() - 0.5) * 1.5, n - 2.5 - rnd() * 2.5, { scale: 0.9 + rnd() * 0.4, tint: 0.8 });
+    if (rnd() < 0.7) addSprite(tree(), x + (rnd() - 0.5) * 2, n - 6 - rnd() * 5, { scale: 1.0 + rnd() * 0.5, tint: 0.64 });
+  }
+  for (let z = -31; z <= -19; z += 2.0) for (const side of [-1, 1]) {
     const e = side < 0 ? westEdge(z) : eastEdge(z);
-    addSprite(grassK(), e - side * 0.3, z, { scale: 0.7 + rnd() * 0.3, tint: 0.9 });
+    if (rnd() < 0.7) addSprite(rnd() < 0.5 ? grassK() : bushK(), e - side * 0.3, z, { scale: 0.7 + rnd() * 0.3, tint: 0.88 });
     addSprite(tree(), e + side * (2.5 + rnd() * 2), z + (rnd() - 0.5) * 1.5, { scale: 0.9 + rnd() * 0.4, tint: 0.8 });
     if (rnd() < 0.7) addSprite(tree(), e + side * (6 + rnd() * 3), z + (rnd() - 0.5) * 2, { scale: 1.0 + rnd() * 0.4, tint: 0.66 });
   }
-  for (let x = -14; x <= 14; x += 2.3) {
-    const n = northEdge(x);
-    if (rnd() < 0.6) addSprite(bushK(), x + (rnd() - 0.5), n + 0.3, { scale: 0.8, tint: 0.8 });
-    addSprite(tree(), x + (rnd() - 0.5) * 1.5, n - 3 - rnd() * 3, { scale: 0.9 + rnd() * 0.4, tint: 0.78 });
-    addSprite(tree(), x + (rnd() - 0.5) * 2, n - 8 - rnd() * 6, { scale: 1.0 + rnd() * 0.5, tint: 0.62 });
-  }
-  for (const [bx, bz, r] of [[-8.5, -36.5, 1.4], [9.0, -35.0, 1.1], [3.5, -38.5, 1.7], [-10.5, -29.5, 0.9]]) boulder(bx, bz, r);
+  for (const [bx, bz, r] of [[-8.6, -25.4, 1.1], [9.0, -24.6, 1.3], [10.6, -20.5, 0.8], [-10.4, -21.5, 0.9]]) boulder(bx, bz, r);
   // the Huey on the LZ, nose to the north
   buildHuey(L.heli[0], L.heli[1]);
   // termite mounds across the lane
@@ -428,13 +445,13 @@ function buildLZ() {
   // elephant grass in clumps, thicker towards the edges; short grass scattered everywhere
   const keepClear = (x, z) => Math.hypot(x - L.heli[0], z - L.heli[1] - 2) < 8 || Math.hypot(x - L.start[0], z - L.start[1]) < 2.5 || Math.abs(x - pathX(z)) < 1.4;
   // elephant grass: a band along both tree lines, plus a few deliberate patches out in the lane
-  for (let z = -34; z <= 24; z += 1.1) for (const side of [-1, 1]) {
+  for (let z = -29; z <= 24; z += 1.1) for (const side of [-1, 1]) {
     if (rnd() < 0.35) continue;
     const e = side < 0 ? westEdge(z) : eastEdge(z), x = e - side * (0.8 + rnd() * 2.2);
     if (keepClear(x, z) || pastEdge(x, z) > -0.3) continue;
     addSprite(grassK(), x, z + (rnd() - 0.5), { scale: 0.65 + rnd() * 0.35 });
   }
-  for (const [cx, cz, n] of [[-5.5, -12, 6], [6, 8, 5], [5.5, -27, 6], [-6, 17, 4], [-4.5, -28, 5]]) {
+  for (const [cx, cz, n] of [[-5.5, -12, 6], [6, 8, 5], [6.0, -23, 5], [-6, 17, 4], [-6.5, -21, 4]]) {
     for (let i = 0; i < n; i++) {
       const x = cx + (rnd() - 0.5) * 3.2, z = cz + (rnd() - 0.5) * 3.2;
       if (keepClear(x, z) || pastEdge(x, z) > -0.3) continue;
@@ -619,11 +636,11 @@ async function start() {
   const sun = new THREE.DirectionalLight(CONFIG.sun, CONFIG.sunIntensity); sun.position.set(40, 60, 25); scene.add(sun);
   buildSky(); buildTerrain(); buildGround(); buildLZ();
   // posed riflemen coming down out of the draw (south is face 0)
-  addSoldier(-6.0, -31.0, 0, 'aim');
-  addSoldier(4.0, -33.0, 0.15, 'walk2');
-  addSoldier(-1.5, -35.5, -0.3, 'walk4');
-  addSoldier(8.0, -30.0, -0.45, 'aim');
-  addSoldier(-9.0, -34.0, 0.5, 'idle');
+  addSoldier(0.5, -29.0, 0.05, 'walk2');                  // coming out of the trail openings
+  addSoldier(-3.8, -29.2, -0.1, 'walk1');
+  addSoldier(-1.6, -27.4, 0, 'aim');                      // already in the open
+  addSoldier(3.4, -27.8, -0.25, 'aim');
+  addSoldier(-5.8, -26.8, 0.35, 'idle');
   ready = true;
 }
 window.G = { player, camera, scene, CONFIG, get ready() { return ready; } };
