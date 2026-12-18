@@ -39,13 +39,17 @@ A map built from a layout sketch in the same style: LZ X-Ray, November 1965. A 2
 dry-season grass and red earth, boxed in by scrub-forest tree lines on both sides and the south end.
 The north end is a tree line (enemies will come out of it, through two trail openings) flanked by
 raised rock shoulders and cliffs that take the corners and run a little way down each side, with
-forest and the Chu Pong massif behind; five VC riflemen stand posed stepping out of it. A UH-1D Huey sits on the LZ at the south end
+forest and the Chu Pong massif behind. Two more spawns sit in the front corners, one on each side
+wall facing each other: the same tree line with two trail openings, flanked by the corner rock and a
+rock shoulder. A UH-1D Huey sits on the LZ at the south end
 with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
 elephant grass give cover in the lane.
 
 **Gameplay:** five waves of 24, 32, 40, 48 and 56 enemies, coming out in bursts that double (1, 2, 4, 8,
 then 8 at a time) with 2 s between bursts; wave 1 starts at a burst of 1, wave 2 at 2, wave 3 at 4,
-waves 4-5 at 8 (`CONFIG.burstStart`, `burstMax`, `burstPause`). The mix shifts from melee to rifles: rushers to
+waves 4-5 at 8 (`CONFIG.burstStart`, `burstMax`, `burstPause`). Bursts of 1-2 come from the north
+spawn; bursts of 3 or more are split as evenly as possible across all three spawns (rotating which
+gets the smaller share), alternating between each spawn's two openings. The mix shifts from melee to rifles: rushers to
 riflemen 2:1 in wave 1, then 1:1, 1:2, 1:3 and 1:4 (`CONFIG.waves`, `CONFIG.meleeRatio`). They spawn behind the north tree line, come
 out through the two trail openings, fan out down the lane and alternate between advancing and
 stopping to shoot. Your M16 fires on its own whenever the reticle is over an enemy you can see
