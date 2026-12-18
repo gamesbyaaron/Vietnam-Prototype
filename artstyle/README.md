@@ -32,3 +32,15 @@ python3 tools/artstyle/build_art.py                         # -> artstyle/art/
 Tuning: lighting, fog and dither are in `CONFIG` at the top of `index.html`; placement of every
 object is in `buildCamp()` / `buildVegetation()`; colour treatment of each texture and sprite is
 in `tools/artstyle/build_art.py`.
+
+## Ia Drang (`iadrang.html`)
+
+A map built from a layout sketch in the same style: LZ X-Ray, November 1965. A 25 x 55 m lane of
+dry-season grass and red earth, boxed in by scrub-forest tree lines on both sides and the south end.
+The enemy spawn is a draw at the north end with rock banks either side and the Chu Pong massif
+rising behind it; five VC riflemen stand posed in it. A UH-1D Huey sits on the LZ at the south end
+with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
+elephant grass give cover in the lane. Walk-around only.
+
+Open `/artstyle/iadrang.html`. Layout lives in `heightAt()`/the edge functions and `buildLZ()`;
+the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`ground_iadrang`, `egrass`).

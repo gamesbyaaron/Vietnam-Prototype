@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Ia Drang</title>
+<style>
+  :root{color-scheme:dark;background:#000}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+    font-family:monospace;color:#fff}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none}
+  #wrap{position:relative;width:min(100vw,177.78vh);aspect-ratio:16/9;max-width:100%}
+  #wrap canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+  .ctl{position:fixed;display:none;border-radius:50%;touch-action:none;box-sizing:border-box;
+    background:rgba(230,220,170,.08);border:2px solid rgba(230,220,170,.35);
+    align-items:center;justify-content:center;font-weight:bold;font-size:3.4vmin;color:rgba(240,230,190,.8)}
+  body.touch .ctl{display:flex}
+  #fire{right:calc(5vmin + env(safe-area-inset-right,0px));bottom:calc(7vmin + env(safe-area-inset-bottom,0px));width:25vmin;height:25vmin;background:rgba(190,60,30,.28)}
+  #fire.on{background:rgba(240,230,190,.35)}
+  #joy{display:none;left:0;top:0;width:28vmin;height:28vmin;transform:translate(-50%,-50%);pointer-events:none}
+  #knob{width:12vmin;height:12vmin;border-radius:50%;background:rgba(240,230,190,.35)}
+  #rotate{position:fixed;inset:0;background:#0a0f0a;display:none;flex-direction:column;align-items:center;
+    justify-content:center;text-align:center;font-size:5vw;z-index:10;color:#b8c890}
+</style>
+</head>
+<body>
+<div id="stage"><div id="wrap"><canvas id="gl"></canvas><canvas id="hud"></canvas></div></div>
+<div id="joy" class="ctl"><div id="knob"></div></div>
+<div id="fire" class="ctl">FIRE</div>
+<div id="rotate">Rotate your phone<br>to landscape</div>
+<script src="vendor/three.min.js"></script>
+<script>
+'use strict';
+/* =====================================================================
+   IA DRANG (LZ X-RAY, NOVEMBER 1965) - map in the Masher-3D art style
+   A 25 x 55 m lane boxed in by scrub forest, the enemy spawn in a draw at the
+   foot of the Chu Pong massif to the north, a Huey on the LZ at the south end.
+   Same engine and art as the Highland Clearing test (index.html).
+   Daylight retro: Quake-style rock and terrain (real 3D, flat shaded),
+   Doom-style sprites for plants, trees, soldiers and pickups, a 255-colour
+   palette applied to the final image, 480x270 with crisp pixels.
+   Walk-around only. Art comes from tools/artstyle/build_art.py.
+   ===================================================================== */
+const CONFIG = {
+  W: 480, H: 270,
+  fovY: 62,                 // vertical field of view (degrees)
+  eye: 1.6,                 // camera height (m)
+  moveSpeed: 8.5,           // m/s
+  turnSpeed: 2.6, mouseSens: 0.0024, touchSens: 0.006,
+  fogColor: 0xc4c3ad, fogNear: 16, fogFar: 92,          // dry-season haze
+  sun: 0xfff0c6, sunIntensity: 0.88, sky: 0xe2ebf0, groundBounce: 0x5a4a30, hemiIntensity: 0.72,
+  dither: 1 / 40,           // ordered dither strength before the palette lookup (0 = off)
+  bob: 1,
+};
+const W = CONFIG.W, H = CONFIG.H;
+const glCanvas = document.getElementById('gl'), hud = document.getElementById('hud');
+glCanvas.width = hud.width = W; glCanvas.height = hud.height = H;
+const hctx = hud.getContext('2d'); hctx.imageSmoothingEnabled = false;
+
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+renderer.outputEncoding = THREE.LinearEncoding;
+const rt = new THREE.WebGLRenderTarget(W, H, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(CONFIG.fogColor, CONFIG.fogNear, CONFIG.fogFar);
+const camera = new THREE.PerspectiveCamera(CONFIG.fovY, W / H, 0.1, 900);
+camera.rotation.order = 'YXZ';
+
+let M = null;                              // manifest
+const TEX = {};
+const loader = new THREE.TextureLoader();
+function loadTex(file, mip) {
+  return new Promise((res, rej) => loader.load('art/' + file, t => {
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = mip ? THREE.NearestMipmapNearestFilter : THREE.NearestFilter;
+    t.generateMipmaps = !!mip;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    res(t);
+  }, undefined, () => rej(new Error('missing art/' + file))));
+}
+function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function vnoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, z) { return vnoise(x, z) * 0.55 + vnoise(x * 2.1, z * 2.1) * 0.3 + vnoise(x * 4.3, z * 4.3) * 0.15; }
+let rngState = 1966;
+function rnd() { rngState = (rngState * 1103515245 + 12345) & 0x7fffffff; return rngState / 0x7fffffff; }
+
+/* ====================== palette post-process ====================== */
+function buildLut(pal) {                   // 32x32x32 colour cube -> nearest palette colour
+  const data = new Uint8Array(1024 * 32 * 4);
+  for (let g = 0; g < 32; g++) for (let b = 0; b < 32; b++) for (let r = 0; r < 32; r++) {
+    const R = r * 255 / 31, G = g * 255 / 31, B = b * 255 / 31;
+    let best = 0, bd = 1e9;
+    for (let i = 0; i < pal.length; i++) {
+      const c = pal[i], dr = c[0] - R, dg = c[1] - G, db = c[2] - B;
+      const d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    const o = (g * 1024 + b * 32 + r) * 4, c = pal[best];
+    data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, 1024, 32, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  return t;
+}
+let post = null;
+function buildPost(lut) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tScene: { value: rt.texture }, tLut: { value: lut }, dither: { value: CONFIG.dither } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tScene; uniform sampler2D tLut; uniform float dither; varying vec2 vUv;
+      float bayer(vec2 p){ vec2 q = mod(floor(p), 4.0);
+        float i = q.x + q.y * 4.0;
+        float m[16]; m[0]=0.;m[1]=8.;m[2]=2.;m[3]=10.;m[4]=12.;m[5]=4.;m[6]=14.;m[7]=6.;
+        m[8]=3.;m[9]=11.;m[10]=1.;m[11]=9.;m[12]=15.;m[13]=7.;m[14]=13.;m[15]=5.;
+        for (int k = 0; k < 16; k++) if (float(k) == i) return (m[k] + 0.5) / 16.0;
+        return 0.5; }
+      void main(){
+        vec3 c = texture2D(tScene, vUv).rgb;
+        c = clamp(c + (bayer(gl_FragCoord.xy) - 0.5) * dither, 0.0, 1.0);
+        vec3 q = floor(c * 31.0 + 0.5);
+        vec2 uv = vec2((q.r + q.b * 32.0 + 0.5) / 1024.0, (q.g + 0.5) / 32.0);
+        gl_FragColor = vec4(texture2D(tLut, uv).rgb, 1.0);
+      }`,
+    depthTest: false, depthWrite: false
+  });
+  const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  post = { scene: s, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+}
+
+/* ====================== world building ====================== */
+const billboards = [];                     // flat sprites that turn to face the camera (Doom style)
+const colliders = { circles: [], boxes: [] };
+const animated = [];
+const spriteMats = new Map();
+function spriteMat(file, tint) {
+  const key = file + '|' + tint.toFixed(2);
+  if (!spriteMats.has(key)) spriteMats.set(key, new THREE.MeshBasicMaterial({ map: TEX[file], alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(tint, tint, tint) }));
+  return spriteMats.get(key);
+}
+function addSprite(key, x, z, opts) {
+  const o = Object.assign({ scale: 1, tint: 0.92, y: null, top: null }, opts || {});
+  const s = M.sprites[key];
+  const w = s.w * o.scale, h = s.h * o.scale;
+  const g = new THREE.PlaneGeometry(w, h); g.translate(0, h / 2, 0);
+  const m = new THREE.Mesh(g, spriteMat(s.file, o.tint));
+  m.position.set(x, o.top !== null ? o.top - h : o.y !== null ? o.y : heightAt(x, z) - 0.12, z);
+  scene.add(m); billboards.push(m);
+  return m;
+}
+let shadowTex = null;
+function blobShadow(x, z, r, a) {
+  if (!shadowTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), rg = g.createRadialGradient(16, 16, 2, 16, 16, 16);
+    rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.fillRect(0, 0, 32, 32);
+    shadowTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 12), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: a || 0.45, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z); m.renderOrder = 1; scene.add(m);
+}
+function lambert(file, repeat) {
+  const t = TEX[file].clone(); t.needsUpdate = true;
+  if (repeat) t.repeat.set(repeat[0], repeat[1]);
+  return new THREE.MeshLambertMaterial({ map: t });
+}
+function box(w, h, d, mat, x, y, z, ry) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y + h / 2, z); if (ry) m.rotation.y = ry; scene.add(m); return m;
+}
+function setBoxUV(geo, scale) {            // world-scale UVs on a box so textures don't stretch
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i));
+    if (ny > 0.5) uv.setXY(i, x / scale, z / scale); else if (nx > 0.5) uv.setXY(i, z / scale, y / scale); else uv.setXY(i, x / scale, y / scale);
+  }
+  uv.needsUpdate = true; return geo;
+}
+function worldBox(w, h, d, file, x, y, z, scale, ry) {
+  const geo = setBoxUV(new THREE.BoxGeometry(w, h, d), scale || 2);
+  const m = new THREE.Mesh(geo, lambert(file)); m.position.set(x, y + h / 2, z); if (ry) m.rotation.y = ry; scene.add(m); return m;
+}
+
+/* ---- terrain: the lane is flat; scrub-forest tree lines on three sides; rock banks around the
+        spawn draw to the north, rising into the Chu Pong massif behind it ---- */
+const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const bump = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
+const LANE = { x0: -12.5, x1: 12.5, z0: -38, zSpawn: -27.5, z1: 27.5 };
+function westEdge(z) { return LANE.x0 + (fbm(z * 0.17, 41) - 0.5) * 2.6 + 1.8 * bump(z, -8, 2.5) + 1.4 * bump(z, 12, 2.2); }
+function eastEdge(z) { return LANE.x1 + (fbm(z * 0.17, 43) - 0.5) * 2.6 - 2.0 * bump(z, 3, 2.4) - 1.2 * bump(z, -18, 2.0); }
+function southEdge(x) { return LANE.z1 + (fbm(x * 0.2, 45) - 0.5) * 2.0; }
+function northEdge(x) { return LANE.z0 + (fbm(x * 0.2, 47) - 0.5) * 2.2 - 2.5 * bump(x, 0, 4); }   // the draw runs back into the hill
+function bankProfile(d, x, z, H) {
+  return H * smooth(0, 1.3 + fbm(x * 0.3, z * 0.3) * 1.0, d) + smooth(1.2, 5, d) * (fbm(x * 0.35, z * 0.35) - 0.3) * 2.2;
+}
+function rockness(z) { return 1 - smooth(-28.5, -24.5, z); }      // banks only around the spawn draw
+function pastEdge(x, z) { return Math.max(x - eastEdge(z), westEdge(z) - x, z - southEdge(x), northEdge(x) - z); }
+function heightAt(x, z) {
+  let h = 0;
+  const rk = rockness(z);
+  const dW = westEdge(z) - x, dE = x - eastEdge(z), dN = northEdge(x) - z, dS = z - southEdge(x);
+  // rock banks either side of the spawn draw and across its back
+  if (rk > 0) {
+    if (dW > 0) h = Math.max(h, bankProfile(dW, x, z, 2.2 + 3 * fbm(x * 0.13, z * 0.13)) * rk);
+    if (dE > 0) h = Math.max(h, bankProfile(dE, x, z, 2.2 + 3 * fbm(x * 0.13 + 5, z * 0.13)) * rk);
+  }
+  if (dN > 0) h = Math.max(h, bankProfile(dN, x, z, 3 + 2 * fbm(x * 0.15, 3)) + smooth(4, 40, dN) * 18);
+  // gentle forest floor rising behind the tree lines
+  const back = Math.max(dW, dE, dS);
+  if (back > 7) h = Math.max(h, Math.pow(Math.min(1, (back - 7) / 22), 1.5) * (6 + fbm(x * 0.08, z * 0.08) * 10));
+  // the Chu Pong massif to the north
+  if (z < -55) h = Math.max(h, smooth(-55, -125, z) * (55 + fbm(x * 0.03, z * 0.03) * 40) + (fbm(x * 0.1, z * 0.1) - 0.5) * 6);
+  return h;
+}
+function buildTerrain() {
+  const S = 1.25, R = 135, N = Math.round(R * 2 / S);
+  const top = [], topUv = [], side = [], sideUv = [];
+  const vtx = (ix, iz) => {
+    const x = -R + ix * S, z = -R + iz * S;
+    let h = heightAt(x, z);
+    const jx = (hash(ix, iz) - 0.5) * 0.45, jz = (hash(iz, ix) - 0.5) * 0.45;   // angular, Quake-ish facets
+    const steep = Math.abs(heightAt(x + 0.6, z) - heightAt(x - 0.6, z)) + Math.abs(heightAt(x, z + 0.6) - heightAt(x, z - 0.6));
+    return steep > 1 ? [x + jx, h, z + jz] : [x, h, z];
+  };
+  const P = [];
+  for (let iz = 0; iz <= N; iz++) { P.push([]); for (let ix = 0; ix <= N; ix++) P[iz].push(vtx(ix, iz)); }
+  const tri = (a, b, c) => {
+    const G = M.iadrang.ground;
+    if (a[1] < 0.01 && b[1] < 0.01 && c[1] < 0.01 && a[0] > G.x0 && a[0] < G.x1 && a[2] > G.z0 && a[2] < G.z1) return;   // the flat floor is its own mesh
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const flat = ny > 0.72;
+    for (const p of [a, b, c]) {
+      if (flat) { top.push(...p); topUv.push(p[0] / 4, p[2] / 4); }
+      else { side.push(...p); sideUv.push((Math.abs(nx) > Math.abs(nz) ? p[2] : p[0]) / 5, p[1] / 5); }
+    }
+  };
+  for (let iz = 0; iz < N; iz++) for (let ix = 0; ix < N; ix++) {
+    const a = P[iz][ix], b = P[iz][ix + 1], c = P[iz + 1][ix], d = P[iz + 1][ix + 1];
+    tri(a, c, b); tri(b, c, d);
+  }
+  const mk = (pos, uv, mat) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();                                          // non-indexed -> flat facets
+    scene.add(new THREE.Mesh(g, mat));
+  };
+  mk(top, topUv, new THREE.MeshLambertMaterial({ map: TEX['tex_moss.png'] }));
+  mk(side, sideUv, new THREE.MeshLambertMaterial({ map: TEX['tex_rock.png'] }));
+}
+
+function buildGround() {
+  const G = M.iadrang.ground;
+  const g = new THREE.PlaneGeometry(G.x1 - G.x0, G.z1 - G.z0); g.rotateX(-Math.PI / 2);
+  const t = TEX[G.file]; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: t }));
+  m.position.set((G.x0 + G.x1) / 2, 0, (G.z0 + G.z1) / 2); scene.add(m);
+}
+
+function buildSky() {
+  const sky = new THREE.Mesh(new THREE.CylinderGeometry(420, 420, 340, 32, 1, true),
+    new THREE.MeshBasicMaterial({ map: TEX['sky.png'], side: THREE.BackSide, fog: false, depthWrite: false }));
+  TEX['sky.png'].repeat.set(2, 1); sky.position.y = 130; sky.renderOrder = -10; scene.add(sky);
+  scene.background = new THREE.Color(0xdfe3dd);
+  [[360, 120, 2], [300, 75, 3], [250, 48, 3]].forEach(([r, h, rep], i) => {
+    const t = TEX[M.mountains[i]].clone(); t.needsUpdate = true; t.repeat.set(rep, 1); t.offset.x = i * 0.37;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48, 1, true),
+      new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, alphaTest: 0.5, fog: false, depthWrite: false }));
+    m.position.y = h / 2 - 6 - i * 4; m.renderOrder = -9 + i; scene.add(m);
+  });
+  // hazy sun glow
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), rg = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  rg.addColorStop(0, 'rgba(255,250,230,1)'); rg.addColorStop(0.25, 'rgba(255,245,220,0.6)'); rg.addColorStop(1, 'rgba(255,240,210,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), fog: false, depthWrite: false, transparent: true }));
+  sun.scale.set(150, 150, 1); sun.position.set(220, 210, -260); sun.renderOrder = -8; scene.add(sun);
+}
+
+function boulder(x, z, r, squash) {
+  const g = new THREE.IcosahedronGeometry(r, 1).toNonIndexed();
+  const p = g.attributes.position;
+  const seed = x * 3.7 + z;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const k = 0.78 + 0.4 * hash(Math.round(vx * 10) + seed, Math.round(vz * 10) + Math.round(vy * 10));
+    p.setXYZ(i, vx * k, Math.max(-0.2 * r, vy * k * (squash || 0.7)), vz * k);
+  }
+  const uv = [];
+  for (let i = 0; i < p.count; i++) uv.push((p.getX(i) + p.getZ(i)) / 2, p.getY(i) / 2);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: TEX['tex_boulder.png'] }));
+  m.position.set(x, r * 0.35, z); m.rotation.y = hash(x, z) * 6; scene.add(m);
+  colliders.circles.push([x, z, r * 0.95]);
+}
+
+/* ---- the Huey: UH-1D in olive drab, low-poly (Quake half) ---- */
+function odTexture(text) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4b5133'; g.fillRect(0, 0, 128, 64);
+  for (let i = 0; i < 900; i++) { const v = 60 + Math.random() * 30; g.fillStyle = `rgba(${v},${v + 6},${v - 20},0.25)`; g.fillRect(Math.random() * 128, Math.random() * 64, 2, 1); }
+  g.fillStyle = 'rgba(20,24,14,0.7)'; for (let x = 0; x < 128; x += 32) g.fillRect(x, 0, 1, 64); g.fillRect(0, 31, 128, 1);   // panel lines
+  if (text) { g.fillStyle = '#121410'; g.font = 'bold 15px monospace'; g.textAlign = 'center'; g.fillText(text, 64, 38); }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function buildHuey(x, z) {
+  const H = new THREE.Group(); H.position.set(x, 0, z); scene.add(H);
+  const od = new THREE.MeshLambertMaterial({ map: odTexture() }), odDark = new THREE.MeshLambertMaterial({ color: 0x2e3220 });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x3a4a52 }), black = new THREE.MeshBasicMaterial({ color: 0x0a0b08 });
+  const metal = new THREE.MeshLambertMaterial({ color: 0x2a2c26 });
+  const part = (geo, mat, px, py, pz, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.set(rx || 0, ry || 0, rz || 0); H.add(m); return m; };
+  const B = (w, h, d) => setBoxUV(new THREE.BoxGeometry(w, h, d), 1.6);
+  const sk = 0.55;                                         // skid height: the body sits on the skids
+  part(B(2.5, 1.9, 4.4), od, 0, sk + 0.95, 0);             // cabin (nose is -z, north)
+  part(B(2.3, 1.3, 1.5), od, 0, sk + 0.75, -2.9);          // nose
+  part(B(2.2, 0.06, 1.2), glass, 0, sk + 1.75, -2.55, -0.55);       // sloped windscreen
+  part(B(2.25, 0.6, 0.06), glass, 0, sk + 1.2, -3.66);              // chin windows
+  part(B(1.5, 0.9, 3.4), od, 0, sk + 2.3, 0.9);            // engine housing
+  part(new THREE.CylinderGeometry(0.32, 0.32, 0.6, 8), metal, 0, sk + 2.3, 2.85, Math.PI / 2);   // exhaust
+  for (const s of [-1, 1]) part(new THREE.PlaneGeometry(2.6, 1.55), black, s * 1.26, sk + 0.95, 0.1, 0, s * Math.PI / 2);   // open cargo doors
+  const boom = part(new THREE.CylinderGeometry(0.32, 0.62, 6.8, 7).toNonIndexed(), od, 0, sk + 1.65, 5.4, Math.PI / 2 - 0.06);
+  boom.geometry.computeVertexNormals();
+  for (const s of [-1, 1]) {                               // "U.S. ARMY" on the tail boom
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), new THREE.MeshLambertMaterial({ map: odTexture('U.S. ARMY'), transparent: false }));
+    d.position.set(s * 0.52, sk + 1.68, 4.6); d.rotation.y = s * Math.PI / 2; H.add(d);
+  }
+  part(B(0.14, 1.7, 1.0), od, 0, sk + 2.35, 8.6, 0.45);    // tail fin
+  part(B(2.0, 0.06, 0.5), od, 0, sk + 1.55, 7.2);          // stabiliser
+  part(B(0.04, 2.6, 0.22), odDark, 0.18, sk + 2.7, 8.9);   // tail rotor
+  part(B(0.04, 0.22, 2.6), odDark, 0.18, sk + 2.7, 8.9);
+  part(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 6), metal, 0, sk + 3.1, 0.2);   // mast
+  part(B(14.6, 0.05, 0.55), odDark, 0, sk + 3.5, 0.2, 0, 0.35);   // main rotor, parked across
+  for (const s of [-1, 1]) {                               // skids and cross tubes
+    part(new THREE.CylinderGeometry(0.06, 0.06, 4.6, 6), metal, s * 1.25, 0.08, -0.3, Math.PI / 2);
+    for (const cz of [-1.3, 1.1]) part(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 5), metal, s * 1.2, 0.33, cz, 0, 0, s * 0.35);
+  }
+  blobShadow(x, z + 1.5, 5.5, 0.45);
+  colliders.boxes.push([x - 1.6, z - 3.8, x + 1.6, z + 2.4], [x - 0.8, z + 2.4, x + 0.8, z + 9.4]);
+}
+
+/* ---- termite mounds: tall lumpy cones of red earth, the cover at LZ X-Ray ---- */
+function termiteMound(x, z, r, h) {
+  // a rounded, lumpy tower of red earth: wide skirt, bulging body, one or two crooked spires
+  const prof = [];
+  for (let i = 0; i <= 9; i++) {
+    const f = i / 9;
+    const w = r * (1.25 * Math.pow(1 - f, 0.55) * (1 - 0.25 * Math.sin(f * 5)) + 0.08);
+    prof.push(new THREE.Vector2(Math.max(0.05, w), f * h));
+  }
+  const g = new THREE.LatheGeometry(prof, 9).toNonIndexed();
+  const p = g.attributes.position, lean = (hash(x, z) - 0.5) * 0.25;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const k = 0.75 + 0.5 * vnoise(Math.atan2(vz, vx) * 1.6 + x, vy * 1.8 + z);
+    p.setXYZ(i, vx * k + lean * vy, vy, vz * k);
+  }
+  const uv = []; for (let i = 0; i < p.count; i++) uv.push((p.getX(i) + p.getZ(i)) / 1.5, p.getY(i) / 1.5);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({ map: TEX['tex_laterite.png'], color: 0xb8a088 });
+  const m = new THREE.Mesh(g, mat); m.position.set(x, -0.05, z); m.rotation.y = hash(x, z) * 6; scene.add(m);
+  if (h > 1.6) {                            // a secondary spire
+    const s2 = new THREE.Mesh(new THREE.ConeGeometry(r * 0.35, h * 0.55, 6).toNonIndexed(), mat);
+    s2.geometry.computeVertexNormals(); s2.position.set(x + r * 0.45, h * 0.32, z + r * 0.2); s2.rotation.z = -0.15; scene.add(s2);
+  }
+  colliders.circles.push([x, z, r * 1.1]);
+  blobShadow(x, z, r * 1.8, 0.35);
+  if (rnd() < 0.8) addSprite(rnd() < 0.5 ? 'tuft0' : 'egrass1', x + r * 1.1, z - r * 0.4, { scale: 0.45 + rnd() * 0.2 });
+}
+
+function buildLZ() {
+  const L = M.iadrang.layout;
+  const tree = () => rnd() < 0.85 ? 'tree' + ((rnd() * 2) | 0) : 'palm' + ((rnd() * 2) | 0);
+  const bushK = () => 'bush' + ((rnd() * 3) | 0);
+  const grassK = () => 'egrass' + ((rnd() * 2) | 0);
+  // scrub-forest tree line: elephant grass and brush at the foot, trees in several depths behind
+  function treeLine(x, z, nx, nz, tx, tz, step) {
+    const j = () => (rnd() - 0.5) * step;
+    addSprite(grassK(), x + tx * j() - nx * 0.3, z + tz * j() - nz * 0.3, { scale: 0.8 + rnd() * 0.4, tint: 0.92 });
+    addSprite(bushK(), x + tx * j() + nx * 0.2, z + tz * j() + nz * 0.2, { scale: 0.75 + rnd() * 0.35, tint: 0.86 });
+    addSprite(tree(), x + tx * j() + nx * (1.0 + rnd() * 0.6), z + tz * j() + nz * (1.0 + rnd() * 0.6), { scale: 0.8 + rnd() * 0.45, tint: 0.86 });
+    addSprite('bush2', x + tx * j() + nx * 1.7, z + tz * j() + nz * 1.7, { scale: 1.1 + rnd() * 0.3, tint: 0.62 });
+    if (rnd() < 0.8) addSprite(tree(), x + tx * j() + nx * (2.8 + rnd()), z + tz * j() + nz * (2.8 + rnd()), { scale: 0.95 + rnd() * 0.45, tint: 0.72 });
+    addSprite(tree(), x + tx * j() + nx * (4.5 + rnd() * 1.5), z + tz * j() + nz * (4.5 + rnd() * 1.5), { scale: 1.0 + rnd() * 0.5, tint: 0.58 });
+    addSprite('bush2', x + tx * j() + nx * 3.8, z + tz * j() + nz * 3.8, { scale: 1.3, tint: 0.5 });
+    addSprite('bush2', x + tx * j() + nx * 6.0, z + tz * j() + nz * 6.0, { scale: 1.7, tint: 0.42 });
+    addSprite(tree(), x + tx * j() + nx * (6.8 + rnd() * 2), z + tz * j() + nz * (6.8 + rnd() * 2), { scale: 1.1 + rnd() * 0.5, tint: 0.48 });
+    if (rnd() < 0.6) addSprite(tree(), x + tx * j() + nx * (9.5 + rnd() * 2), z + tz * j() + nz * (9.5 + rnd() * 2), { scale: 1.2 + rnd() * 0.4, tint: 0.42 });
+  }
+  for (let z = -25.5; z <= 28.5; z += 1.5) { treeLine(westEdge(z), z, -1, 0, 0, 1, 1.5); treeLine(eastEdge(z), z, 1, 0, 0, 1, 1.5); }
+  for (let x = -12; x <= 12; x += 1.5) treeLine(x, southEdge(x), 0, 1, 1, 0, 1.5);
+  // the spawn draw: trees on the rock banks either side and up the slope behind
+  for (let z = -40; z <= -25; z += 2.2) for (const side of [-1, 1]) {
+    const e = side < 0 ? westEdge(z) : eastEdge(z);
+    addSprite(grassK(), e - side * 0.3, z, { scale: 0.7 + rnd() * 0.3, tint: 0.9 });
+    addSprite(tree(), e + side * (2.5 + rnd() * 2), z + (rnd() - 0.5) * 1.5, { scale: 0.9 + rnd() * 0.4, tint: 0.8 });
+    if (rnd() < 0.7) addSprite(tree(), e + side * (6 + rnd() * 3), z + (rnd() - 0.5) * 2, { scale: 1.0 + rnd() * 0.4, tint: 0.66 });
+  }
+  for (let x = -14; x <= 14; x += 2.3) {
+    const n = northEdge(x);
+    if (rnd() < 0.6) addSprite(bushK(), x + (rnd() - 0.5), n + 0.3, { scale: 0.8, tint: 0.8 });
+    addSprite(tree(), x + (rnd() - 0.5) * 1.5, n - 3 - rnd() * 3, { scale: 0.9 + rnd() * 0.4, tint: 0.78 });
+    addSprite(tree(), x + (rnd() - 0.5) * 2, n - 8 - rnd() * 6, { scale: 1.0 + rnd() * 0.5, tint: 0.62 });
+  }
+  for (const [bx, bz, r] of [[-8.5, -36.5, 1.4], [9.0, -35.0, 1.1], [3.5, -38.5, 1.7], [-10.5, -29.5, 0.9]]) boulder(bx, bz, r);
+  // the Huey on the LZ, nose to the north
+  buildHuey(L.heli[0], L.heli[1]);
+  // termite mounds across the lane
+  for (const [x, z, r, h] of [[-7, -6, 1.3, 2.6], [6.5, -14, 1.1, 2.1], [-3.5, -19.5, 0.9, 1.6], [8, 3.5, 1.2, 1.9], [-8.5, 9.5, 0.9, 1.4], [4, -24, 1.3, 2.4], [-1.5, 4.5, 0.7, 1.1]]) termiteMound(x, z, r, h);
+  // a few scrub trees in the lane
+  for (const [x, z, s] of [[-9.5, -14, 0.75], [10, -6, 0.7], [-9.8, 1.5, 0.65], [9.5, 15, 0.7]]) {
+    addSprite('tree' + ((rnd() * 2) | 0), x, z, { scale: s, tint: 0.9 }); blobShadow(x, z, 2.4, 0.35); colliders.circles.push([x, z, 0.3]);
+    for (let k = 0; k < 3; k++) addSprite(rnd() < 0.5 ? bushK() : grassK(), x + (rnd() - 0.5) * 2.5, z + (rnd() - 0.5) * 2.5, { scale: 0.6 + rnd() * 0.3 });
+  }
+  // elephant grass in clumps, thicker towards the edges; short grass scattered everywhere
+  const keepClear = (x, z) => Math.hypot(x - L.heli[0], z - L.heli[1] - 2) < 8 || Math.hypot(x - L.start[0], z - L.start[1]) < 2.5 || Math.abs(x - pathX(z)) < 1.4;
+  // elephant grass: a band along both tree lines, plus a few deliberate patches out in the lane
+  for (let z = -34; z <= 24; z += 1.1) for (const side of [-1, 1]) {
+    if (rnd() < 0.35) continue;
+    const e = side < 0 ? westEdge(z) : eastEdge(z), x = e - side * (0.8 + rnd() * 2.2);
+    if (keepClear(x, z) || pastEdge(x, z) > -0.3) continue;
+    addSprite(grassK(), x, z + (rnd() - 0.5), { scale: 0.65 + rnd() * 0.35 });
+  }
+  for (const [cx, cz, n] of [[-5.5, -12, 6], [6, 8, 5], [5.5, -27, 6], [-6, 17, 4], [-4.5, -28, 5]]) {
+    for (let i = 0; i < n; i++) {
+      const x = cx + (rnd() - 0.5) * 3.2, z = cz + (rnd() - 0.5) * 3.2;
+      if (keepClear(x, z) || pastEdge(x, z) > -0.3) continue;
+      addSprite(grassK(), x, z, { scale: 0.6 + rnd() * 0.35 });
+    }
+  }
+  for (let k = 0; k < 120; k++) {
+    const x = -11.5 + rnd() * 23, z = -37 + rnd() * 63;
+    if (keepClear(x, z) || pastEdge(x, z) > -0.3) continue;
+    addSprite('tuft' + ((rnd() * 2) | 0), x, z, { scale: 0.4 + rnd() * 0.35 });
+  }
+  // supplies off-loaded beside the Huey
+  for (const [x, y, z, r] of [[3.4, 0, 24.5, 0.2], [3.5, 0, 25.6, -0.1], [3.45, 0.9, 25.0, 0.4]]) worldBox(0.9, 0.9, 0.9, 'tex_crate.png', x, y, z, 0.9, r);
+  colliders.boxes.push([2.8, 23.9, 4.1, 26.2]);
+  addSprite('ammo', 2.8, 23.2, { tint: 1.0 }); addSprite('health', 2.4, 22.6, { tint: 1.0 });
+}
+function pathX(z) {                        // x of the trampled path at a given z (from the art manifest)
+  const P = M.iadrang.layout.path;
+  for (let i = 0; i < P.length - 1; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[i + 1];
+    if ((z <= az && z >= bz) || (z >= az && z <= bz)) return ax + (bx - ax) * ((z - az) / ((bz - az) || 1));
+  }
+  return 999;
+}
+
+/* ---- the soldiers: 8-direction sprites, posed ---- */
+const soldiers = [];
+function addSoldier(x, z, face, pose, deadFrame) {
+  const V = M.vc, t = TEX[V.file].clone(); t.needsUpdate = true;
+  t.repeat.set(1 / 8, 1 / 9);
+  const g = new THREE.PlaneGeometry(V.w, V.h); g.translate(0, V.h / 2, 0);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(0.95, 0.95, 0.95) }));
+  m.position.set(x, 0, z); scene.add(m);
+  soldiers.push({ m, t, face, row: V.rows[pose] !== undefined ? V.rows[pose] : 0, dead: deadFrame });
+  blobShadow(x, z, deadFrame !== undefined ? 1.1 : 0.55, 0.45);
+  if (deadFrame === undefined) colliders.circles.push([x, z, 0.4]);
+}
+function updateSoldiers() {
+  for (const s of soldiers) {
+    s.m.rotation.y = camera.rotation.y;
+    let col, row;
+    if (s.dead !== undefined) { col = s.dead; row = M.vc.deathRow; }
+    else {
+      const g = Math.atan2(camera.position.x - s.m.position.x, camera.position.z - s.m.position.z);
+      const k = Math.round((s.face - g) / (Math.PI / 4));
+      col = ((k % 8) + 8) % 8; row = s.row;
+    }
+    s.t.offset.set(col / 8, 1 - (row + 1) / 9);
+  }
+}
+
+/* ====================== input ====================== */
+const input = { keys: {}, jx: 0, jy: 0, look: 0, fire: false };
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if (isTouch) document.body.classList.add('touch');
+const stage = document.getElementById('stage'), joyEl = document.getElementById('joy'), knobEl = document.getElementById('knob'), fireEl = document.getElementById('fire');
+const touches = new Map();
+let fsTried = false;
+function firstGesture() {
+  if (fsTried || !isTouch) return; fsTried = true;
+  try { const el = document.documentElement, p = el.requestFullscreen && el.requestFullscreen();
+    const lock = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+    if (p && p.then) p.then(lock).catch(() => {}); else lock(); } catch (e) {}
+}
+stage.addEventListener('pointerdown', e => {
+  firstGesture();
+  if (e.pointerType === 'mouse') {
+    if (document.pointerLockElement !== stage && stage.requestPointerLock) { try { const p = stage.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (er) {} }
+    input.fire = true; return;
+  }
+  const role = e.clientX < innerWidth * 0.42 ? 'move' : 'look';
+  if ([...touches.values()].some(t => t.role === role)) return;
+  touches.set(e.pointerId, { role, sx: e.clientX, sy: e.clientY, lx: e.clientX });
+  try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+  if (role === 'move') { joyEl.style.display = 'flex'; joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px'; knobEl.style.transform = 'translate(0,0)'; }
+});
+stage.addEventListener('pointermove', e => {
+  const t = touches.get(e.pointerId); if (!t) return;
+  if (t.role === 'move') {
+    const rad = joyEl.offsetWidth * 0.5;
+    let dx = (e.clientX - t.sx) / rad, dy = (e.clientY - t.sy) / rad; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    knobEl.style.transform = `translate(${dx * rad * 0.6}px,${dy * rad * 0.6}px)`;
+    input.jx = Math.abs(dx) > 0.1 ? dx : 0; input.jy = Math.abs(dy) > 0.1 ? dy : 0;
+  } else { input.look += (e.clientX - t.lx) * CONFIG.touchSens; t.lx = e.clientX; }
+});
+function endPointer(e) {
+  if (e.pointerType === 'mouse') { input.fire = false; return; }
+  const t = touches.get(e.pointerId); if (!t) return; touches.delete(e.pointerId);
+  if (t.role === 'move') { input.jx = input.jy = 0; joyEl.style.display = 'none'; }
+}
+stage.addEventListener('pointerup', endPointer); stage.addEventListener('pointercancel', endPointer);
+document.addEventListener('mousemove', e => { if (document.pointerLockElement === stage) input.look += e.movementX * CONFIG.mouseSens; });
+fireEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); firstGesture(); input.fire = true; fireEl.classList.add('on'); });
+const fireUp = () => { input.fire = false; fireEl.classList.remove('on'); };
+fireEl.addEventListener('pointerup', fireUp); fireEl.addEventListener('pointercancel', fireUp);
+addEventListener('keydown', e => { input.keys[e.code] = true; if (e.code === 'Space') input.fire = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code === 'Space') input.fire = false; });
+addEventListener('blur', () => { input.keys = {}; input.fire = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+
+/* ====================== player ====================== */
+const player = { x: 0, z: 13, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 60 };
+function blocked(x, z) {
+  const r = 0.35;
+  if (x < -15 || x > 15 || z < -41 || z > 30) return true;
+  if (pastEdge(x, z) > 0.15 - r) return true;
+  if (heightAt(x, z) > 0.3 || heightAt(x + r, z) > 0.3 || heightAt(x - r, z) > 0.3 || heightAt(x, z + r) > 0.3 || heightAt(x, z - r) > 0.3) return true;
+  for (const [cx, cz, cr] of colliders.circles) if ((x - cx) ** 2 + (z - cz) ** 2 < (cr + r) ** 2) return true;
+  for (const [x0, z0, x1, z1] of colliders.boxes) if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true;
+  return false;
+}
+function updatePlayer(dt) {
+  const k = input.keys;
+  let fwd = -input.jy, str = input.jx;
+  if (k.KeyW || k.ArrowUp) fwd += 1; if (k.KeyS || k.ArrowDown) fwd -= 1;
+  if (k.KeyD) str += 1; if (k.KeyA) str -= 1;
+  let turn = input.look; input.look = 0;
+  if (k.ArrowRight) turn += CONFIG.turnSpeed * dt; if (k.ArrowLeft) turn -= CONFIG.turnSpeed * dt;
+  player.yaw -= turn;
+  const m = Math.min(1, Math.hypot(fwd, str)); if (m > 0) { const l = Math.hypot(fwd, str); fwd /= Math.max(1, l); str /= Math.max(1, l); }
+  const s = Math.sin(player.yaw), c = Math.cos(player.yaw), sp = CONFIG.moveSpeed * dt;
+  const dx = (-s * fwd + c * str) * sp, dz = (-c * fwd - s * str) * sp;
+  if (!blocked(player.x + dx, player.z)) player.x += dx;
+  if (!blocked(player.x, player.z + dz)) player.z += dz;
+  player.moving += (m - player.moving) * Math.min(1, dt * 10);
+  player.bob += m * dt * 9;
+  player.cd -= dt; player.flash = Math.max(0, player.flash - dt); player.recoil = Math.max(0, player.recoil - dt * 9);
+  if (input.fire && player.cd <= 0 && player.ammo > 0) { player.cd = 0.11; player.flash = 0.06; player.recoil = 1; player.ammo--; }
+  camera.position.set(player.x, CONFIG.eye + Math.abs(Math.sin(player.bob)) * 0.05 * player.moving * CONFIG.bob, player.z);
+  camera.rotation.set(0, player.yaw, 0);
+}
+
+/* ====================== HUD ====================== */
+const WEAPON = {};
+function hudText(s, x, y, size, col, align) {
+  hctx.font = 'bold ' + size + 'px monospace'; hctx.textAlign = align || 'left';
+  hctx.fillStyle = '#000'; hctx.fillText(s, x + 1, y + 1); hctx.fillStyle = col; hctx.fillText(s, x, y);
+}
+let hintT = 6;
+function drawHud(dt) {
+  hctx.clearRect(0, 0, W, H);
+  const bx = Math.sin(player.bob) * 6 * player.moving, by = Math.abs(Math.cos(player.bob)) * 5 * player.moving;
+  const im = player.flash > 0 ? WEAPON.fire : WEAPON.idle;
+  if (im) hctx.drawImage(im, Math.round(bx), Math.round(8 + by + player.recoil * 5), W, H);
+  hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(8, H - 25, 15, 15);
+  hctx.fillStyle = '#c8281e'; hctx.fillRect(14, H - 23, 3, 11); hctx.fillRect(10, H - 19, 11, 3);
+  hudText('100', 28, H - 10, 16, '#e8e0c0');
+  hudText(String(player.ammo), W - 12, H - 10, 16, '#e8e0c0', 'right');
+  if (hintT > 0) { hintT -= dt; hctx.globalAlpha = Math.min(1, hintT); hudText('IA DRANG  -  LZ X-RAY, NOV 1965', W / 2, 18, 11, '#ffffff', 'center'); hctx.globalAlpha = 1; }
+}
+
+/* ====================== main ====================== */
+let last = performance.now(), t0 = last, ready = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const portrait = isTouch && innerHeight > innerWidth;
+  document.getElementById('rotate').style.display = portrait ? 'flex' : 'none';
+  if (!ready || portrait) return;
+  updatePlayer(dt);
+  const t = (now - t0) / 1000;
+  for (const b of billboards) b.rotation.y = player.yaw;
+  updateSoldiers();
+  for (const f of animated) f(t);
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(post.scene, post.camera);
+  drawHud(dt);
+  window.__frames = (window.__frames || 0) + 1;
+}
+
+async function start() {
+  M = await (await fetch('art/manifest.json')).json();
+  const files = new Set();
+  Object.values(M.textures).forEach(f => files.add(f));
+  Object.values(M.sprites).forEach(s => files.add(s.file));
+  files.add(M.iadrang.ground.file); files.add(M.vc.file); files.add(M.sky); M.mountains.forEach(f => files.add(f));
+  const mipped = f => f.startsWith('tex_') || f.startsWith('ground');
+  await Promise.all([...files].map(f => loadTex(f, mipped(f)).then(t => { TEX[f] = t; })));
+  for (const k of ['idle', 'fire']) WEAPON[k] = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'art/' + M.weapon[k]; });
+  buildPost(buildLut(M.palette));
+  scene.add(new THREE.HemisphereLight(CONFIG.sky, CONFIG.groundBounce, CONFIG.hemiIntensity));
+  const sun = new THREE.DirectionalLight(CONFIG.sun, CONFIG.sunIntensity); sun.position.set(40, 60, 25); scene.add(sun);
+  buildSky(); buildTerrain(); buildGround(); buildLZ();
+  // posed riflemen coming down out of the draw (south is face 0)
+  addSoldier(-6.0, -31.0, 0, 'aim');
+  addSoldier(4.0, -33.0, 0.15, 'walk2');
+  addSoldier(-1.5, -35.5, -0.3, 'walk4');
+  addSoldier(8.0, -30.0, -0.45, 'aim');
+  addSoldier(-9.0, -34.0, 0.5, 'idle');
+  ready = true;
+}
+window.G = { player, camera, scene, CONFIG, get ready() { return ready; } };
+requestAnimationFrame(frame);
+start().catch(e => { console.error(e); hctx.fillStyle = '#000'; hctx.fillRect(0, 0, W, H); hudText('Art failed to load: ' + e.message, W / 2, H / 2, 11, '#ff6050', 'center'); hudText('Open through a web server', W / 2, H / 2 + 16, 10, '#ccc', 'center'); });
+</script>
+</body>
+</html>

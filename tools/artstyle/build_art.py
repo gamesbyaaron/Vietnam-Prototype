@@ -28,6 +28,9 @@ ARENA = 20.0                                      # playable square is -20..20 (
 TRAIL = [(1.5, 21), (2.5, 14), (0.5, 8), (-3, 4), (-8, 2.5), (-13, 1.5), (-17, 1)]   # red-earth trail (x, z)
 POOL = (4.0, -14.5, 3.2)                          # x, z, radius
 BANYAN = (-3.0, -5.0)
+# Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
+IADRANG = {'lane': [-12.5, 12.5, -27.5, 27.5], 'spawn': [-12.5, 12.5, -38.0, -27.5], 'heli': [0.0, 21.0], 'start': [0.0, 13.0],
+           'path': [(0.0, 17.0), (1.5, 8.0), (-1.5, -2.0), (1.0, -12.0), (-0.5, -22.0), (0.5, -34.0)]}
 
 # ---------------------------------------------------------------- colour helpers
 def to_np(im): return np.asarray(im.convert('RGBA')).astype(np.float32) / 255
@@ -58,6 +61,7 @@ def textures():
     t['rock_moss'] = save(src_tex('Rock063', 128, sat=1.35, contrast=1.2, gain=1.0), 'tex_rock_moss')
     t['boulder'] = save(src_tex('Rock060', 64, sat=1.1, contrast=1.3, gain=1.05), 'tex_boulder')
     t['grass'] = save(src_tex('Grass004', 64, sat=1.25, contrast=1.45, gain=0.78, tint=(0.9, 1.0, 0.7)), 'tex_grass')
+    t['grass_dry'] = save(src_tex('Grass004', 64, sat=1.05, contrast=1.45, gain=0.92, tint=(1.18, 1.05, 0.58)), 'tex_grass_dry')
     t['moss'] = save(src_tex('Moss002', 64, sat=1.25, contrast=1.3, gain=0.95, tint=(0.95, 1.05, 0.8)), 'tex_moss')
     t['litter'] = save(src_tex('ScatteredLeaves009', 64, sat=1.2, contrast=1.3, gain=0.85, tint=(0.95, 0.95, 0.8)), 'tex_litter')
     t['laterite'] = save(src_tex('Ground023', 64, sat=1.6, contrast=1.2, gain=1.1, tint=(1.35, 0.78, 0.55)), 'tex_laterite')
@@ -144,6 +148,39 @@ def ground():
     a = np.ones((N, N, 4), np.float32); a[..., :3] = np.clip(out, 0, 1)
     save(a, 'ground')
     return {'file': 'ground.png', 'extent': EXT}
+
+def ground_iadrang():
+    """Baked floor for the Ia Drang map: dry-season grass, red earth breaking through, the LZ flattened
+    by rotor wash around the Huey, a trampled path north to the spawn draw. 10 px per metre."""
+    X0, X1, Z0, Z1, PPM = -22.0, 22.0, -46.0, 34.0, 10
+    Wd, Hd = int((X1 - X0) * PPM), int((Z1 - Z0) * PPM)
+    zz, xx = np.mgrid[0:Hd, 0:Wd].astype(np.float32)
+    X = xx / PPM + X0; Z = zz / PPM + Z0
+    def tile(name):
+        t = np.asarray(Image.open(os.path.join(OUT, name)).convert('RGB')).astype(np.float32) / 255
+        return np.tile(t, (Hd // t.shape[0] + 1, Wd // t.shape[1] + 1, 1))[:Hd, :Wd]
+    dry, grass, lat, litter = tile('tex_grass_dry.png'), tile('tex_grass.png'), tile('tex_laterite.png'), tile('tex_litter.png')
+    bayer = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) + 0.5) / 16
+    B = np.tile(bayer, (Hd // 4 + 1, Wd // 4 + 1))[:Hd, :Wd]
+    n1, n2, n3 = vnoise2((Hd, Wd), 30, 11), vnoise2((Hd, Wd), 8, 12), vnoise2((Hd, Wd), 14, 13)
+    def mask(w): return (w + (n2 - 0.5) * 0.5) > B
+    out = dry * (0.72 + 0.45 * n1[..., None])
+    m = mask(np.clip((n3 - 0.58) * 3, 0, 1)); out[m] = grass[m] * 0.95                 # greener patches
+    m = mask(np.clip((n1 - 0.62) * 3.5, 0, 1)); out[m] = lat[m] * 0.92                 # red earth breaking through
+    hx, hz = IADRANG['heli']
+    lz = np.clip((7.5 - np.hypot(X - hx, Z - hz)) / 3.0, 0, 1)                         # rotor wash: flattened, dusty
+    m = mask(lz * 0.9); out[m] = (lat[m] * 0.55 + dry[m] * 0.6)
+    d = np.full(X.shape, 1e9, np.float32)
+    P = IADRANG['path']
+    for a, b in zip(P, P[1:]): d = np.minimum(d, seg_dist(X, Z, a, b))
+    m = mask(np.clip((1.3 - d) / 0.9, 0, 1) * 0.8); out[m] = lat[m] * 0.85              # trampled path north
+    sp = np.clip((-Z - 27.5) / 3, 0, 1)                                                 # the spawn draw: bare, beaten earth
+    m = mask(sp * 0.75); out[m] = lat[m] * 0.8
+    edge = np.clip(np.maximum(np.abs(X) - 10.5, Z - 25.5) / 2.5, 0, 1)                  # leaf litter under the tree lines
+    m = mask(edge); out[m] = litter[m] * 0.9
+    a = np.ones((Hd, Wd, 4), np.float32); a[..., :3] = np.clip(out, 0, 1)
+    save(a, 'ground_iadrang')
+    return {'file': 'ground_iadrang.png', 'x0': X0, 'x1': X1, 'z0': Z0, 'z1': Z1}
 
 # ---------------------------------------------------------------- sprites
 def canvas(w_m, h_m, ss=4):
@@ -330,13 +367,12 @@ def bush(seed, name, w=2.6, h=1.5):
             leaf(c, parts, x, y, rnd.uniform(3, 6), lit0 * (1.15 - 0.5 * y / (h * P))); k += 1
     return finish(c, name, w, h)
 
-def tuft(seed, name):
+def tuft(seed, name, W=1.4, H=1.2, n=40, Lr=(0.6, 1.15), base=(0.55, 0.85, 0.25), spread=0.45):
     global rnd; rnd = random.Random(seed)
-    W, H = 1.4, 1.2
     c = canvas(W, H); ss = 4; P = SPRITE_PPM
-    for _ in range(40):                            # elephant grass: long bright blades
-        x0 = W / 2 * P + rnd.uniform(-0.45, 0.45) * P; L = rnd.uniform(0.6, 1.15) * P; bend = rnd.uniform(-0.5, 0.5)
-        col = np.array([0.55, 0.85, 0.25]) * rnd.uniform(0.6, 1.15)
+    for _ in range(n):                             # grass: long blades, darker at the root
+        x0 = W / 2 * P + rnd.uniform(-spread, spread) * P; L = rnd.uniform(*Lr) * P; bend = rnd.uniform(-0.5, 0.5)
+        col = np.array(base) * rnd.uniform(0.6, 1.15)
         for i in range(int(L * ss)):
             f = i / (L * ss)
             x = (x0 + bend * f * f * P * 0.6) * ss; y = (H * P - f * L) * ss
@@ -467,6 +503,7 @@ def main():
     man = {'scale': 'metres', 'layout': {'arena': ARENA, 'trail': TRAIL, 'pool': POOL, 'banyan': BANYAN}}
     man['textures'] = textures()
     man['ground'] = ground()
+    man['iadrang'] = {'ground': ground_iadrang(), 'layout': IADRANG}
     S = {}
     S['banyan'] = tree_banyan()
     S['tree0'] = tree_broad(31, 'spr_tree0'); S['tree1'] = tree_broad(32, 'spr_tree1')
@@ -477,6 +514,8 @@ def main():
     S['bush0'] = bush(81, 'spr_bush0'); S['bush1'] = bush(82, 'spr_bush1'); S['bush2'] = bush(83, 'spr_bush2', 3.4, 2.0)
     S['tuft0'] = tuft(91, 'spr_tuft0'); S['tuft1'] = tuft(92, 'spr_tuft1')
     S['vines0'] = vines(101, 'spr_vines0'); S['vines1'] = vines(102, 'spr_vines1')
+    S['egrass0'] = tuft(93, 'spr_egrass0', W=1.8, H=2.4, n=70, Lr=(1.4, 2.3), base=(0.78, 0.74, 0.32), spread=0.6)   # dry-season elephant grass
+    S['egrass1'] = tuft(94, 'spr_egrass1', W=2.2, H=2.1, n=80, Lr=(1.1, 2.0), base=(0.6, 0.72, 0.28), spread=0.75)
     S['splash'] = splash()
     S.update(pickups())
     man['sprites'] = S
