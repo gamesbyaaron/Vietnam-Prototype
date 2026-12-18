@@ -10,8 +10,9 @@ pixel upscaling. Hazy daylight, misty karst mountains, red laterite trail.
 
 **Layout:** cliffs and a cascading waterfall to the north, bamboo grove east, dense jungle and a
 fallen log south (you start here), VC camp edge west (sandbags, log bunker, thatched hut, fence).
-The south, east and west edges are low mossy rock banks with the tree line standing on and behind
-them (headlands jut into the clearing, dips show the trees behind), so walls mix rock and forest.
+The south, east and west edges alternate between low mossy rock banks with trees on and behind them
+(headlands jut into the clearing, dips show the trees behind) and pure tree lines that come right
+down to the ground (south around the trail, the middle of the bamboo grove, behind the camp).
 Banyan tree in the middle. Three posed riflemen and one dead one; walk around them to see the
 8 directions.
 
