@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download the CC0 source photos listed in tools/sources.json into tools/_src/.
+"""Download the CC0 source photos listed in tools/sources.json (or the JSON file given) into tools/_src/.
 
 ambientCG: 2K PNG set (Color, Opacity where present).  Poly Haven: 1k diffuse JPG.
 Safe to re-run: files already present are skipped."""
@@ -15,7 +15,8 @@ def get(url):
 
 def main():
     os.makedirs(SRC, exist_ok=True)
-    cfg = json.load(open(os.path.join(HERE, 'sources.json')))
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'sources.json')
+    cfg = json.load(open(cfg_path))
     for aid in cfg['ambientcg']:
         out = os.path.join(SRC, aid + '_Color.png')
         if os.path.exists(out):
@@ -26,7 +27,7 @@ def main():
             for kind in ('Color', 'Opacity'):
                 if n.endswith('_%s.png' % kind):
                     open(os.path.join(SRC, '%s_%s.png' % (aid, kind)), 'wb').write(z.read(n))
-    for pid in cfg['polyhaven']:
+    for pid in cfg.get('polyhaven', {}):
         out = os.path.join(SRC, pid + '_diff.jpg')
         if os.path.exists(out):
             continue

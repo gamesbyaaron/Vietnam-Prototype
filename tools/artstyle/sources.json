@@ -1,0 +1,14 @@
+{
+  "_note": "Extra CC0 photos for the art style test map (artstyle/). Fetch with: python3 tools/fetch_sources.py tools/artstyle/sources.json",
+  "ambientcg": {
+    "Rock051": "layered grey limestone (cliffs)",
+    "Rock063": "mossy rock (cliff variant)",
+    "Rock060": "grey rock (boulders)",
+    "Grass004": "mixed grass (open ground)",
+    "Moss002": "moss (ledge tops)",
+    "ScatteredLeaves009": "leaf litter (ground)",
+    "Ground023": "dirt, tinted red for laterite (trail)",
+    "ThatchedRoof001A": "thatch (hut roof)"
+  },
+  "polyhaven": {}
+}
