@@ -41,7 +41,15 @@ The north end is a tree line (enemies will come out of it, through two trail ope
 raised rock shoulders and cliffs that take the corners and run a little way down each side, with
 forest and the Chu Pong massif behind; five VC riflemen stand posed stepping out of it. A UH-1D Huey sits on the LZ at the south end
 with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
-elephant grass give cover in the lane. Walk-around only.
+elephant grass give cover in the lane.
+
+**Gameplay:** five waves (5, 7, 9, 11, 14 riflemen). They spawn behind the north tree line, come
+out through the two trail openings, fan out down the lane and alternate between advancing and
+stopping to shoot. Your M16 fires on its own whenever the reticle is over an enemy you can see
+(the reticle turns red); Fire/Space/click still fire manually. One hit kills; enemies hit for 3-7
+and miss more at range. Mounds, trees, rock and the Huey block shots both ways. Walk to the crates
+by the Huey to refill ammo; medkits by the Huey and dropped by 30% of kills. Hold all five waves
+to win. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
 
 Open `/artstyle/iadrang.html`. Layout lives in `heightAt()`/the edge functions and `buildLZ()`;
 the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`ground_iadrang`, `egrass`).

@@ -53,6 +53,18 @@ const CONFIG = {
   sun: 0xfff0c6, sunIntensity: 0.88, sky: 0xe2ebf0, groundBounce: 0x5a4a30, hemiIntensity: 0.72,
   dither: 1 / 40,           // ordered dither strength before the palette lookup (0 = off)
   bob: 1,
+  // gameplay
+  autoFire: true,           // fire on its own whenever the reticle is over an enemy you can see
+  fireInterval: 0.11, damage: 50, spread: 0.008, range: 70,
+  maxHealth: 100, startAmmo: 120, maxAmmo: 180,
+  healthPickup: 35, healthDropChance: 0.3, resupplyRadius: 2.4, resupplyCooldown: 8,
+  waves: [5, 7, 9, 11, 14],                  // enemies per wave; hold all of them to win
+  spawnInterval: 1.5, waveBreak: 5,          // seconds between spawns / between waves
+  enemy: {
+    health: 45, radius: 0.35, speed: 3.0,    // m/s
+    shootRange: 24, windup: 0.4, shotInterval: [0.75, 1.1], burst: [2, 4], advance: [1.4, 2.4],
+    accuracy: 0.55, accuracyFalloff: 0.02, minAccuracy: 0.08, damage: [3, 7], painTime: 0.22,
+  },
 };
 const W = CONFIG.W, H = CONFIG.H;
 const glCanvas = document.getElementById('gl'), hud = document.getElementById('hud');
@@ -466,7 +478,7 @@ function buildLZ() {
   // supplies off-loaded beside the Huey
   for (const [x, y, z, r] of [[3.4, 0, 24.5, 0.2], [3.5, 0, 25.6, -0.1], [3.45, 0.9, 25.0, 0.4]]) worldBox(0.9, 0.9, 0.9, 'tex_crate.png', x, y, z, 0.9, r);
   colliders.boxes.push([2.8, 23.9, 4.1, 26.2]);
-  addSprite('ammo', 2.8, 23.2, { tint: 1.0 }); addSprite('health', 2.4, 22.6, { tint: 1.0 });
+  addSprite('ammo', 2.8, 23.2, { tint: 1.0 });
 }
 function pathX(z) {                        // x of the trampled path at a given z (from the art manifest)
   const P = M.iadrang.layout.path;
@@ -477,30 +489,187 @@ function pathX(z) {                        // x of the trampled path at a given 
   return 999;
 }
 
-/* ---- the soldiers: 8-direction sprites, posed ---- */
-const soldiers = [];
-function addSoldier(x, z, face, pose, deadFrame) {
-  const V = M.vc, t = TEX[V.file].clone(); t.needsUpdate = true;
-  t.repeat.set(1 / 8, 1 / 9);
+/* ---- enemies: 8-direction sprites; they spawn behind the north tree line, come out through
+        the trail openings and push down the lane, stopping to shoot ---- */
+const enemies = [];
+let ac = null;
+function initAudio() { if (ac) return; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+function beep(f, dur, type, vol, slide) {
+  if (!ac) return;
+  try {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = type || 'square'; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + dur);
+    g.gain.setValueAtTime(vol || 0.04, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+  } catch (e) { /* ignore */ }
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+function spawnEnemy(gapX) {
+  const V = M.vc, t = TEX[V.file].clone(); t.needsUpdate = true; t.repeat.set(1 / 8, 1 / 9);
   const g = new THREE.PlaneGeometry(V.w, V.h); g.translate(0, V.h / 2, 0);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(0.95, 0.95, 0.95) }));
+  const x = gapX + rand(-0.3, 0.3), z = northEdge(gapX) - rand(5, 7);
   m.position.set(x, 0, z); scene.add(m);
-  soldiers.push({ m, t, face, row: V.rows[pose] !== undefined ? V.rows[pose] : 0, dead: deadFrame });
-  blobShadow(x, z, deadFrame !== undefined ? 1.1 : 0.55, 0.45);
-  if (deadFrame === undefined) colliders.circles.push([x, z, 0.4]);
+  enemies.push({ m, t, x, z, gapX, face: 0, hp: CONFIG.enemy.health, state: 'emerge', timer: 0, shots: 0,
+                 painT: 0, flashT: 0, deadT: 0, animT: Math.random() * 3, lateral: rand(-6, 6) });
 }
-function updateSoldiers() {
-  for (const s of soldiers) {
-    s.m.rotation.y = camera.rotation.y;
-    let col, row;
-    if (s.dead !== undefined) { col = s.dead; row = M.vc.deathRow; }
-    else {
-      const g = Math.atan2(camera.position.x - s.m.position.x, camera.position.z - s.m.position.z);
-      const k = Math.round((s.face - g) / (Math.PI / 4));
-      col = ((k % 8) + 8) % 8; row = s.row;
-    }
-    s.t.offset.set(col / 8, 1 - (row + 1) / 9);
+function inCorridor(e) { return e.state === 'emerge' || (Math.abs(e.x - e.gapX) < 1.0 && e.z < northEdge(e.gapX) + 1.2); }
+function enemyBlocked(e, x, z) {
+  const r = CONFIG.enemy.radius;
+  if (!inCorridor(e)) {
+    if (pastEdge(x, z) > 0.15 - r || heightAt(x, z) > 0.3) return true;
   }
+  for (const [cx, cz, cr] of colliders.circles) if ((x - cx) ** 2 + (z - cz) ** 2 < (cr + r) ** 2) return true;
+  for (const [x0, z0, x1, z1] of colliders.boxes) if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true;
+  return false;
+}
+// line of sight across the lane: mounds, trees, rock, the tree lines and the Huey all block it
+function clearLine(x0, z0, x1, z1) {
+  const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.35);
+  for (let i = 1; i < n; i++) {
+    const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n;
+    if (heightAt(x, z) > 1.3 || pastEdge(x, z) > 0.6) return false;
+    for (const [cx, cz, cr] of colliders.circles) if ((x - cx) ** 2 + (z - cz) ** 2 < cr * cr) return false;
+    for (const [bx0, bz0, bx1, bz1] of colliders.boxes) if (x > bx0 && x < bx1 && z > bz0 && z < bz1) return false;
+  }
+  return true;
+}
+function moveEnemy(e, dx, dz, dt) {
+  const l = Math.hypot(dx, dz) || 1, sp = CONFIG.enemy.speed * dt;
+  for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {          // steer round mounds and trees
+    const c = Math.cos(turn), s2 = Math.sin(turn);
+    const vx = (dx * c - dz * s2) / l, vz = (dx * s2 + dz * c) / l;
+    const nx = e.x + vx * sp, nz = e.z + vz * sp;
+    if (!enemyBlocked(e, nx, nz)) { e.x = nx; e.z = nz; e.face = Math.atan2(vx, vz); return true; }
+  }
+  return false;
+}
+function hurtEnemy(e, dmg) {
+  if (e.state === 'dead') return;
+  e.hp -= dmg;
+  if (e.hp <= 0) {
+    e.state = 'dead'; e.deadT = 0; game.kills++; beep(240, 0.18, 'square', 0.05, -150);
+    if (Math.random() < CONFIG.healthDropChance) addPickup('health', e.x, e.z);
+    return;
+  }
+  e.painT = CONFIG.enemy.painTime; beep(300, 0.05, 'square', 0.03);
+  if (e.state === 'shoot') e.timer = Math.max(e.timer, 0.3);
+}
+function updateEnemies(dt) {
+  const C = CONFIG.enemy;
+  for (const e of enemies) {
+    if (e.state === 'dead') { e.deadT += dt; continue; }
+    e.animT += dt; if (e.painT > 0) e.painT -= dt; if (e.flashT > 0) e.flashT -= dt;
+    const dx = player.x - e.x, dz = player.z - e.z, dist = Math.hypot(dx, dz);
+    if (e.state === 'emerge') {                       // walk straight out of the trees through the opening
+      e.z += C.speed * dt; e.face = 0;
+      if (e.z > northEdge(e.gapX) + 1.4) { e.state = 'advance'; e.timer = rand(0.6, 1.4); }
+      continue;
+    }
+    if (e.state === 'advance') {
+      e.timer -= dt;
+      if (e.painT <= 0) {
+        // push towards the player, fanning out across the lane while still far away
+        const tx = player.x + e.lateral * Math.min(1, dist / 25), tz = player.z;
+        moveEnemy(e, tx - e.x, tz - e.z, dt);
+      }
+      if (e.timer <= 0 && dist < C.shootRange && clearLine(e.x, e.z, player.x, player.z)) {
+        e.state = 'shoot'; e.timer = C.windup; e.shots = Math.round(rand(...C.burst));
+      } else if (e.timer <= 0) e.timer = 0.3;
+    } else if (e.state === 'shoot') {
+      e.face = Math.atan2(dx, dz);
+      if (!clearLine(e.x, e.z, player.x, player.z)) { e.state = 'advance'; e.timer = 0.4; continue; }
+      e.timer -= dt;
+      if (e.timer <= 0) {
+        e.flashT = 0.12; beep(140, 0.09, 'sawtooth', 0.04, -60);
+        const acc = Math.max(C.minAccuracy, C.accuracy - dist * C.accuracyFalloff);
+        if (Math.random() < acc) hurtPlayer(Math.round(rand(C.damage[0], C.damage[1] + 1) - 0.5));
+        e.shots--; e.timer = rand(...C.shotInterval);
+        if (e.shots <= 0 && dist > 7) { e.state = 'advance'; e.timer = rand(...C.advance); e.lateral *= 0.5; }
+        else if (e.shots <= 0) e.shots = 2;             // up close they keep shooting
+      }
+    }
+    for (const o of enemies) {                        // don't stack on top of each other
+      if (o === e || o.state === 'dead' || o.state === 'emerge') continue;
+      const sx = e.x - o.x, sz = e.z - o.z, sd = Math.hypot(sx, sz);
+      if (sd < 0.8 && sd > 0.001) { const nx = e.x + sx / sd * dt, nz = e.z + sz / sd * dt; if (!enemyBlocked(e, nx, nz)) { e.x = nx; e.z = nz; } }
+    }
+  }
+}
+function drawEnemies() {
+  const R = M.vc.rows;
+  for (const e of enemies) {
+    e.m.position.set(e.x, 0, e.z);
+    e.m.rotation.y = camera.rotation.y;
+    let col, row;
+    if (e.state === 'dead') { col = Math.min(3, (e.deadT / 0.11) | 0); row = M.vc.deathRow; }
+    else {
+      const g = Math.atan2(camera.position.x - e.x, camera.position.z - e.z);
+      const k = Math.round((e.face - g) / (Math.PI / 4)); col = ((k % 8) + 8) % 8;
+      row = e.painT > 0 ? R.pain : e.state === 'shoot' ? (e.flashT > 0 ? R.fire : R.aim) : R['walk' + ((((e.animT * 7) | 0) & 3) + 1)];
+    }
+    e.t.offset.set(col / 8, 1 - (row + 1) / 9);
+  }
+}
+
+/* ---- waves ---- */
+const game = { state: 'title', t: 0, wave: 0, toSpawn: 0, spawnT: 0, breakT: 0, kills: 0, msg: '', msgT: 0 };
+function startWave(n) {
+  game.wave = n; game.toSpawn = CONFIG.waves[n - 1]; game.spawnT = 0.5;
+  game.msg = 'WAVE ' + n + ' / ' + CONFIG.waves.length; game.msgT = 2.5;
+}
+let gapToggle = 0;
+function updateWaves(dt) {
+  if (game.toSpawn > 0) {
+    game.spawnT -= dt;
+    if (game.spawnT <= 0) { spawnEnemy(SPAWN_GAPS[gapToggle++ % SPAWN_GAPS.length]); game.toSpawn--; game.spawnT = CONFIG.spawnInterval * rand(0.7, 1.3); }
+    return;
+  }
+  if (enemies.some(e => e.state !== 'dead')) return;
+  if (game.wave >= CONFIG.waves.length) { game.state = 'won'; game.t = 0; beep(440, 0.4, 'triangle', 0.06, 440); return; }
+  if (game.breakT <= 0) { game.breakT = CONFIG.waveBreak; game.msg = 'WAVE ' + game.wave + ' CLEARED'; game.msgT = 2; }
+  game.breakT -= dt;
+  if (game.breakT <= 0) startWave(game.wave + 1);
+}
+
+/* ---- pickups: medkits, and the crates by the Huey refill your ammo ---- */
+const pickups = [];
+function addPickup(type, x, z) {
+  const m = addSprite(type, x, z, { tint: 1.0 });
+  pickups.push({ type, x, z, m, on: true });
+}
+let resupplyT = 0;
+function updatePickups(dt) {
+  for (const p of pickups) {
+    if (!p.on || Math.hypot(p.x - player.x, p.z - player.z) > 0.8) continue;
+    if (p.type === 'health' && player.hp < CONFIG.maxHealth) {
+      player.hp = Math.min(CONFIG.maxHealth, player.hp + CONFIG.healthPickup); p.on = false; p.m.visible = false;
+      player.pickupFx = 1; beep(660, 0.1, 'triangle', 0.05);
+    }
+  }
+  resupplyT -= dt;
+  const cx = 3.45, cz = 25.0;                         // the crate stack beside the Huey
+  if (resupplyT <= 0 && player.ammo < CONFIG.maxAmmo && Math.hypot(player.x - cx, player.z - cz) < CONFIG.resupplyRadius + 1.2) {
+    player.ammo = CONFIG.maxAmmo; resupplyT = CONFIG.resupplyCooldown; player.pickupFx = 1;
+    game.msg = 'RESUPPLIED'; game.msgT = 1.5; beep(520, 0.12, 'triangle', 0.05);
+  }
+}
+
+function resetGame() {
+  for (const e of enemies) scene.remove(e.m);
+  enemies.length = 0;
+  for (const p of pickups) scene.remove(p.m);
+  pickups.length = 0;
+  addPickup('health', 2.2, 22.6); addPickup('health', -3.0, 21.5);
+  Object.assign(player, { x: 0, z: 13, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
+  Object.assign(game, { t: 0, wave: 0, toSpawn: 0, breakT: 0, kills: 0, msg: '', msgT: 0 });
+  resupplyT = 0; startWave(1); game.state = 'play';
+}
+function pressStart() {
+  initAudio();
+  if (game.state === 'title') resetGame();
+  else if ((game.state === 'dead' || game.state === 'won') && game.t > 0.8) resetGame();
 }
 
 /* ====================== input ====================== */
@@ -517,7 +686,7 @@ function firstGesture() {
     if (p && p.then) p.then(lock).catch(() => {}); else lock(); } catch (e) {}
 }
 stage.addEventListener('pointerdown', e => {
-  firstGesture();
+  firstGesture(); pressStart();
   if (e.pointerType === 'mouse') {
     if (document.pointerLockElement !== stage && stage.requestPointerLock) { try { const p = stage.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (er) {} }
     input.fire = true; return;
@@ -544,16 +713,16 @@ function endPointer(e) {
 }
 stage.addEventListener('pointerup', endPointer); stage.addEventListener('pointercancel', endPointer);
 document.addEventListener('mousemove', e => { if (document.pointerLockElement === stage) input.look += e.movementX * CONFIG.mouseSens; });
-fireEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); firstGesture(); input.fire = true; fireEl.classList.add('on'); });
+fireEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); firstGesture(); pressStart(); input.fire = true; fireEl.classList.add('on'); });
 const fireUp = () => { input.fire = false; fireEl.classList.remove('on'); };
 fireEl.addEventListener('pointerup', fireUp); fireEl.addEventListener('pointercancel', fireUp);
-addEventListener('keydown', e => { input.keys[e.code] = true; if (e.code === 'Space') input.fire = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keydown', e => { initAudio(); input.keys[e.code] = true; if (e.code === 'Enter' || e.code === 'Space') pressStart(); if (e.code === 'Space') input.fire = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
 addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code === 'Space') input.fire = false; });
 addEventListener('blur', () => { input.keys = {}; input.fire = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 
 /* ====================== player ====================== */
-const player = { x: 0, z: 13, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 60 };
+const player = { x: 0, z: 13, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 120, hp: 100, hurtFx: 0, pickupFx: 0, target: null };
 function blocked(x, z) {
   const r = 0.35;
   if (x < -15 || x > 15 || z < -41 || z > 30) return true;
@@ -579,9 +748,41 @@ function updatePlayer(dt) {
   player.moving += (m - player.moving) * Math.min(1, dt * 10);
   player.bob += m * dt * 9;
   player.cd -= dt; player.flash = Math.max(0, player.flash - dt); player.recoil = Math.max(0, player.recoil - dt * 9);
-  if (input.fire && player.cd <= 0 && player.ammo > 0) { player.cd = 0.11; player.flash = 0.06; player.recoil = 1; player.ammo--; }
+  player.hurtFx = Math.max(0, player.hurtFx - dt * 2.2); player.pickupFx = Math.max(0, player.pickupFx - dt * 3);
+  player.target = enemyUnderReticle();
+  const wantFire = input.fire || (CONFIG.autoFire && player.target);
+  if (wantFire && player.cd <= 0) {
+    if (player.ammo <= 0) { player.cd = 0.3; beep(90, 0.04, 'square', 0.03); }
+    else {
+      player.cd = CONFIG.fireInterval; player.flash = 0.06; player.recoil = 1; player.ammo--;
+      beep(170, 0.07, 'sawtooth', 0.05, -110);
+      const hit = enemyOnRay(player.yaw + (Math.random() - 0.5) * CONFIG.spread * 2);
+      if (hit) hurtEnemy(hit, CONFIG.damage);
+    }
+  }
   camera.position.set(player.x, CONFIG.eye + Math.abs(Math.sin(player.bob)) * 0.05 * player.moving * CONFIG.bob, player.z);
   camera.rotation.set(0, player.yaw, 0);
+}
+
+// the enemy (alive, out of the trees, in plain view) whose body the given heading passes through, nearest first
+function enemyOnRay(yaw) {
+  const dx = -Math.sin(yaw), dz = -Math.cos(yaw);
+  let best = null, bd = CONFIG.range;
+  for (const e of enemies) {
+    if (e.state === 'dead' || e.state === 'emerge') continue;
+    const ex = e.x - player.x, ez = e.z - player.z, along = ex * dx + ez * dz;
+    if (along <= 0.3 || along >= bd) continue;
+    if (Math.abs(ex * dz - ez * dx) > CONFIG.enemy.radius + 0.05) continue;
+    if (!clearLine(player.x, player.z, e.x, e.z)) continue;
+    best = e; bd = along;
+  }
+  return best;
+}
+function enemyUnderReticle() { return enemyOnRay(player.yaw); }
+function hurtPlayer(d) {
+  if (game.state !== 'play') return;
+  player.hp -= d; player.hurtFx = 1; beep(100, 0.16, 'square', 0.06, -40);
+  if (player.hp <= 0) { player.hp = 0; game.state = 'dead'; game.t = 0; }
 }
 
 /* ====================== HUD ====================== */
@@ -590,17 +791,47 @@ function hudText(s, x, y, size, col, align) {
   hctx.font = 'bold ' + size + 'px monospace'; hctx.textAlign = align || 'left';
   hctx.fillStyle = '#000'; hctx.fillText(s, x + 1, y + 1); hctx.fillStyle = col; hctx.fillText(s, x, y);
 }
-let hintT = 6;
 function drawHud(dt) {
   hctx.clearRect(0, 0, W, H);
   const bx = Math.sin(player.bob) * 6 * player.moving, by = Math.abs(Math.cos(player.bob)) * 5 * player.moving;
   const im = player.flash > 0 ? WEAPON.fire : WEAPON.idle;
   if (im) hctx.drawImage(im, Math.round(bx), Math.round(8 + by + player.recoil * 5), W, H);
+  if (player.hurtFx > 0) { hctx.fillStyle = 'rgba(170,0,0,' + (player.hurtFx * 0.4).toFixed(2) + ')'; hctx.fillRect(0, 0, W, H); }
+  if (player.pickupFx > 0) { hctx.fillStyle = 'rgba(210,225,150,' + (player.pickupFx * 0.15).toFixed(2) + ')'; hctx.fillRect(0, 0, W, H); }
+  // reticle: turns red when it's over an enemy (and the gun fires on its own)
+  const cx = W / 2, cy = H / 2, col = player.target ? '#ff3b2a' : 'rgba(240,235,210,0.85)';
+  const ticks = [[cx - 10, cy - 1, 6, 2], [cx + 4, cy - 1, 6, 2], [cx - 1, cy - 10, 2, 6], [cx - 1, cy + 4, 2, 6]];
+  hctx.fillStyle = 'rgba(0,0,0,0.75)'; for (const [x, y, w, h] of ticks) hctx.fillRect(x - 1, y - 1, w + 2, h + 2);   // outline
+  hctx.fillStyle = col; for (const [x, y, w, h] of ticks) hctx.fillRect(x, y, w, h);
+  if (player.target) { hctx.fillStyle = 'rgba(0,0,0,0.75)'; hctx.fillRect(cx - 2, cy - 2, 4, 4); hctx.fillStyle = col; hctx.fillRect(cx - 1, cy - 1, 2, 2); }
+  // health, ammo, wave, kills
   hctx.fillStyle = 'rgba(0,0,0,0.55)'; hctx.fillRect(8, H - 25, 15, 15);
   hctx.fillStyle = '#c8281e'; hctx.fillRect(14, H - 23, 3, 11); hctx.fillRect(10, H - 19, 11, 3);
-  hudText('100', 28, H - 10, 16, '#e8e0c0');
-  hudText(String(player.ammo), W - 12, H - 10, 16, '#e8e0c0', 'right');
-  if (hintT > 0) { hintT -= dt; hctx.globalAlpha = Math.min(1, hintT); hudText('IA DRANG  -  LZ X-RAY, NOV 1965', W / 2, 18, 11, '#ffffff', 'center'); hctx.globalAlpha = 1; }
+  hudText(String(Math.max(0, Math.ceil(player.hp))), 28, H - 10, 16, player.hp > 50 ? '#e8e0c0' : player.hp > 25 ? '#e8b040' : '#ff5a40');
+  hudText(String(player.ammo), W - 12, H - 10, 16, player.ammo > 20 ? '#e8e0c0' : '#ff5a40', 'right');
+  if (game.state === 'play') {
+    hudText('WAVE ' + game.wave + '/' + CONFIG.waves.length + '   KILLS ' + game.kills, W / 2, 14, 10, 'rgba(232,224,192,0.85)', 'center');
+    if (game.msgT > 0) { game.msgT -= dt; hctx.globalAlpha = Math.min(1, game.msgT * 2); hudText(game.msg, W / 2, 74, 18, '#ffffff', 'center'); hctx.globalAlpha = 1; }
+  } else {
+    hctx.fillStyle = game.state === 'dead' ? 'rgba(80,0,0,0.6)' : 'rgba(0,0,0,0.55)'; hctx.fillRect(0, 0, W, H);
+    const tap = isTouch ? 'TAP' : 'CLICK OR PRESS ENTER';
+    if (game.state === 'title') {
+      hudText('IA DRANG', W / 2, 96, 34, '#e8e0c0', 'center');
+      hudText('LZ X-RAY  -  14 NOVEMBER 1965', W / 2, 116, 11, '#c8c0a0', 'center');
+      hudText('Hold the LZ. They are coming out of the tree line to the north.', W / 2, 146, 10, '#ddd', 'center');
+      hudText('Your rifle fires on its own when the reticle is on an enemy.', W / 2, 160, 10, '#ddd', 'center');
+      hudText('The crates by the Huey refill your ammo.', W / 2, 174, 10, '#ddd', 'center');
+      if ((performance.now() / 500 | 0) % 2) hudText(tap + ' TO START', W / 2, 214, 14, '#fff', 'center');
+    } else if (game.state === 'dead') {
+      hudText('KILLED IN ACTION', W / 2, 112, 28, '#ff5a40', 'center');
+      hudText('Wave ' + game.wave + '   ' + game.kills + ' kills', W / 2, 134, 12, '#ddd', 'center');
+      if (game.t > 0.8) hudText(tap + ' TO TRY AGAIN', W / 2, 190, 14, '#fff', 'center');
+    } else if (game.state === 'won') {
+      hudText('LZ X-RAY HELD', W / 2, 112, 28, '#e8e0c0', 'center');
+      hudText(game.kills + ' kills', W / 2, 134, 12, '#ddd', 'center');
+      if (game.t > 0.8) hudText(tap + ' TO PLAY AGAIN', W / 2, 190, 14, '#fff', 'center');
+    }
+  }
 }
 
 /* ====================== main ====================== */
@@ -611,10 +842,12 @@ function frame(now) {
   const portrait = isTouch && innerHeight > innerWidth;
   document.getElementById('rotate').style.display = portrait ? 'flex' : 'none';
   if (!ready || portrait) return;
-  updatePlayer(dt);
+  game.t += dt;
+  if (game.state === 'play') { updatePlayer(dt); updateEnemies(dt); updatePickups(dt); updateWaves(dt); }
+  else { input.look = 0; camera.position.set(player.x, CONFIG.eye, player.z); camera.rotation.set(0, player.yaw, 0); for (const e of enemies) if (e.state === 'dead') e.deadT += dt; }
   const t = (now - t0) / 1000;
   for (const b of billboards) b.rotation.y = player.yaw;
-  updateSoldiers();
+  drawEnemies();
   for (const f of animated) f(t);
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
   renderer.setRenderTarget(null); renderer.render(post.scene, post.camera);
@@ -636,14 +869,9 @@ async function start() {
   const sun = new THREE.DirectionalLight(CONFIG.sun, CONFIG.sunIntensity); sun.position.set(40, 60, 25); scene.add(sun);
   buildSky(); buildTerrain(); buildGround(); buildLZ();
   // posed riflemen coming down out of the draw (south is face 0)
-  addSoldier(0.5, -29.0, 0.05, 'walk2');                  // coming out of the trail openings
-  addSoldier(-3.8, -29.2, -0.1, 'walk1');
-  addSoldier(-1.6, -27.4, 0, 'aim');                      // already in the open
-  addSoldier(3.4, -27.8, -0.25, 'aim');
-  addSoldier(-5.8, -26.8, 0.35, 'idle');
   ready = true;
 }
-window.G = { player, camera, scene, CONFIG, get ready() { return ready; } };
+window.G = { player, camera, scene, CONFIG, enemies, game, resetGame, spawnEnemy, get ready() { return ready; } };
 requestAnimationFrame(frame);
 start().catch(e => { console.error(e); hctx.fillStyle = '#000'; hctx.fillRect(0, 0, W, H); hudText('Art failed to load: ' + e.message, W / 2, H / 2, 11, '#ff6050', 'center'); hudText('Open through a web server', W / 2, H / 2 + 16, 10, '#ccc', 'center'); });
 </script>
