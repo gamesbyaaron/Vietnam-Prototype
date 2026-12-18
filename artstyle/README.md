@@ -49,7 +49,9 @@ stopping to shoot. Your M16 fires on its own whenever the reticle is over an ene
 (the reticle turns red); Fire/Space/click still fire manually. One hit kills; enemies hit for 3-7
 and miss more at range. Mounds, trees, rock and the Huey block shots both ways. Walk to the crates
 by the Huey to refill ammo; medkits by the Huey and dropped by 30% of kills. Hold all five waves
-to win. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
+to win. Machete rushers (bare-headed, red headband) mix into every wave (1, 2, 3, 3, 5): they sprint
+straight at you at 9.2 m/s, a little faster than you run (8.5), and swing for 12-18 when in reach,
+so you have to turn and shoot rather than outrun them. One hit kills them too. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
 
 Open `/artstyle/iadrang.html`. Layout lives in `heightAt()`/the edge functions and `buildLZ()`;
 the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`ground_iadrang`, `egrass`).

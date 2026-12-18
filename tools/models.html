@@ -97,8 +97,9 @@ function buildVC() {
   const hair = new TH.Mesh(new TH.SphereGeometry(0.104, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), black); hair.scale.set(0.9, 1.0, 1.0); V.head.add(at(hair, 0, 0.12, -0.005));
   V.head.add(at(box(0.03, 0.04, 0.03, skin), 0, 0.085, 0.105));             // nose
   const hat = new TH.Mesh(new TH.ConeGeometry(0.27, 0.14, 28, 1), straw); V.head.add(at(hat, 0, 0.255, 0));
-  V.head.add(at(new TH.Mesh(new TH.CylinderGeometry(0.27, 0.27, 0.008, 28), M(0x4e4228)), 0, 0.186, 0));
-  V.head.add(at(box(0.012, 0.13, 0.012, M(0x3a3020)), 0.085, 0.12, 0.02, 0, 0, 0.1));  // chin strap
+  const brim = new TH.Mesh(new TH.CylinderGeometry(0.27, 0.27, 0.008, 28), M(0x4e4228)); V.head.add(at(brim, 0, 0.186, 0));
+  const strap = box(0.012, 0.13, 0.012, M(0x3a3020)); V.head.add(at(strap, 0.085, 0.12, 0.02, 0, 0, 0.1));  // chin strap
+  V.hatParts = [hat, brim, strap];
   function arm(side) {
     const sh = grp(V.torso, side * 0.205, 0.41, 0);
     sh.add(new TH.Mesh(new TH.SphereGeometry(0.06, 10, 8), cloth));
@@ -168,12 +169,19 @@ function applyPose(V, P) {
   const R = P.rifle;
   V.rifle.position.set(R.p[0], R.p[1], R.p[2]); V.rifle.rotation.set(R.r[0], R.r[1], R.r[2]);
   V.flash.visible = !!P.flash;
-  V.rifle.visible = !P.dropRifle; V.dropped.visible = !!P.dropRifle;
+  V.rifle.visible = !P.dropRifle && !V.noRifle; V.dropped.visible = !!P.dropRifle && !V.noRifle;
+  if (V.machete) V.machete.visible = !P.dropRifle;
   if (P.body) { V.root.rotation.z = P.body.rz; V.root.position.set(P.body.x, P.body.y, 0); }
   V.root.updateMatrixWorld(true);
-  const W = v => V.rifle.localToWorld(v.clone());
-  reach(V, V.armR, W(V.rifle.userData.grip), new TH.Vector3(-0.6, -1, -0.5));
-  reach(V, V.armL, W(V.rifle.userData.fore), new TH.Vector3(0.6, -1, -0.2));
+  if (P.arms) {                                       // posed by hand (the rusher has no rifle to hold)
+    const [r, l] = P.arms;
+    V.armR.sh.rotation.set(r[0], r[1], r[2]); V.armR.el.rotation.set(r[3], 0, 0);
+    V.armL.sh.rotation.set(l[0], l[1], l[2]); V.armL.el.rotation.set(l[3], 0, 0);
+  } else {
+    const W = v => V.rifle.localToWorld(v.clone());
+    reach(V, V.armR, W(V.rifle.userData.grip), new TH.Vector3(-0.6, -1, -0.5));
+    reach(V, V.armL, W(V.rifle.userData.fore), new TH.Vector3(0.6, -1, -0.2));
+  }
   if (P.dropArms) {                                   // death: arms flung loose
     const k = P.dropArms;
     V.armR.sh.rotation.set(-0.5 * k, 0.2, -0.35 - 0.3 * k); V.armR.el.rotation.set(-0.9 * k, 0, 0);
@@ -196,6 +204,53 @@ const POSES = {
   death3: { lean: -0.2, head: -0.2, pelvisY: -0.3, legs: [-0.8, 1.1, -0.6, 0.9], rifle: LOW_READY, dropRifle: true, dropArms: 1.0, body: { rz: 1.05, x: 0.32, y: 0.03 } },
   death4: { lean: 0.0, head: 0.2, pelvisY: -0.3, legs: [-0.3, 0.35, -0.1, 0.2], rifle: LOW_READY, dropRifle: true, dropArms: 1.2, body: { rz: 1.5, x: 0.78, y: 0.12 } }
 };
+
+/* ======================= rusher: melee enemy with a machete ======================= */
+// Bare-headed (cloth headband instead of the conical hat), no rifle, machete in the right hand,
+// so the silhouette reads differently from the rifleman at a glance.
+function buildRusher() {
+  const V = buildVC();
+  V.hatParts.forEach(m => { m.visible = false; });
+  const band = new TH.Mesh(new TH.CylinderGeometry(0.098, 0.098, 0.035, 14, 1, true), M(0x7a2a1c, { side: TH.DoubleSide }));
+  V.head.add(at(band, 0, 0.16, 0.005));
+  const tail = box(0.03, 0.12, 0.012, M(0x7a2a1c)); V.head.add(at(tail, 0.02, 0.1, -0.1, 0.3, 0, 0.2));
+  V.noRifle = true;
+  const mach = new TH.Group();
+  mach.add(at(box(0.034, 0.13, 0.034, M(0x4a2c18, { map: T.wood })), 0, -0.02, 0));            // handle
+  mach.add(at(box(0.012, 0.5, 0.075, M(0x9a9a92, { metalness: 0.6, roughness: 0.35 })), 0, -0.33, 0.012));   // blade
+  mach.add(at(box(0.013, 0.12, 0.09, M(0x9a9a92, { metalness: 0.6, roughness: 0.35 })), 0, -0.56, 0.02, 0.3, 0, 0));  // widened tip
+  mach.position.set(0, -0.29, 0.02); mach.rotation.set(-1.45, 0, 0);    // held out in front of the fist
+  V.armR.el.add(mach); V.machete = mach;
+  return V;
+}
+const RUSH = { p: [0, 0, 0], r: [0, 0, 0] };              // rifle slot unused
+const RPOSES = {
+  idle: { lean: 0.15, pelvisY: -0.05, legs: [-0.3, 0.4, 0.3, 0.4], rifle: RUSH, arms: [[-0.6, 0, -0.15, -1.0], [-0.3, 0, 0.2, -0.9]] },
+  run1: { lean: 0.42, pelvisY: -0.04, head: 0.25, legs: [-0.95, 0.55, 0.65, 0.55], rifle: RUSH, arms: [[0.6, 0, -0.1, -1.1], [-0.8, 0, 0.1, -1.2]] },
+  run2: { lean: 0.42, pelvisY: 0.03, head: 0.25, legs: [-0.3, 0.2, 0.1, 1.5], rifle: RUSH, arms: [[0.1, 0, -0.1, -1.0], [-0.2, 0, 0.1, -1.0]] },
+  run3: { lean: 0.42, pelvisY: -0.04, head: 0.25, legs: [0.65, 0.55, -0.95, 0.55], rifle: RUSH, arms: [[-0.9, 0, -0.1, -1.2], [0.6, 0, 0.1, -1.1]] },
+  run4: { lean: 0.42, pelvisY: 0.03, head: 0.25, legs: [0.1, 1.5, -0.3, 0.2], rifle: RUSH, arms: [[-0.2, 0, -0.1, -1.0], [0.1, 0, 0.1, -1.0]] },
+  attack1: { lean: -0.05, twist: -0.35, legs: [-0.45, 0.3, 0.4, 0.3], rifle: RUSH, arms: [[-2.75, 0, -0.3, -0.7], [-0.6, 0, 0.3, -0.6]] },   // machete raised
+  attack2: { lean: 0.45, twist: 0.35, pelvisY: -0.06, head: 0.2, legs: [-0.65, 0.5, 0.4, 0.4], rifle: RUSH, arms: [[-1.1, 0, 0.1, -0.1], [0.2, 0, 0.3, -0.8]] }, // swing
+  pain: { lean: -0.35, side: 0.12, head: -0.45, pelvisY: -0.04, legs: [-0.1, 0.35, 0.15, 0.2], rifle: RUSH, arms: [[0.3, 0, -1.0, -0.5], [0.2, 0, 1.0, -0.5]] },
+};
+async function renderRusher(out) {
+  const scene = new TH.Scene(); lights(scene);
+  const V = buildRusher(); scene.add(V.root);
+  const cam = orthoCam(1.9, 1.9, 0, 0);
+  for (const name of ['idle', 'run1', 'run2', 'run3', 'run4', 'attack1', 'attack2', 'pain']) {
+    for (let k = 0; k < 8; k++) {
+      applyPose(V, RPOSES[name]);
+      V.root.rotation.y = k * Math.PI / 4; V.root.updateMatrixWorld(true);
+      out.push({ name: `rusher_${name}_${k}`, url: snap(scene, cam, 512, 512) });
+    }
+  }
+  for (const name of ['death1', 'death2', 'death3', 'death4']) {
+    applyPose(V, POSES[name]);
+    V.root.rotation.y = 0.35;
+    out.push({ name: `rusher_${name}`, url: snap(scene, cam, 512, 512) });
+  }
+}
 
 /* ======================= render helpers ======================= */
 function snap(scene, cam, w, h) {
@@ -356,6 +411,7 @@ window.renderAll = async function () {
   await loadTextures();
   const out = [];
   await renderEnemy(out);
+  await renderRusher(out);
   await renderWeapon(out);
   await renderProps(out);
   return out;

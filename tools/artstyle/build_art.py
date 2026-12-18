@@ -452,9 +452,10 @@ def outline(a, col=(0.04, 0.05, 0.03)):
     a[edge] = (*col, 1)
     return a
 
-def soldier():
+def soldier(prefix='enemy', out='spr_vc', rows=('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain')):
+    """Sprite sheet: 8 rotations x the given poses, plus one row of 4 death frames."""
     F = 72                                          # frame px for 1.9 m (crisp, chunky)
-    rows = ['idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain']
+    rows = list(rows)
     deaths = ['death1', 'death2', 'death3', 'death4']
     sheet = np.zeros((F * (len(rows) + 1), F * 8, 4), np.float32)
     def cell(name):
@@ -466,10 +467,10 @@ def soldier():
         a = punch(a, sat=1.25, contrast=1.2, gain=1.05)
         return outline(a)
     for r_, pose in enumerate(rows):
-        for k in range(8): sheet[r_ * F:(r_ + 1) * F, k * F:(k + 1) * F] = cell(f'enemy_{pose}_{k}')
-    for i, d in enumerate(deaths): sheet[len(rows) * F:(len(rows) + 1) * F, i * F:(i + 1) * F] = cell(f'enemy_{d}')
-    save(sheet, 'spr_vc')
-    return {'file': 'spr_vc.png', 'frame': F, 'rows': {p: i for i, p in enumerate(rows)}, 'deathRow': len(rows), 'w': 1.9, 'h': 1.9}
+        for k in range(8): sheet[r_ * F:(r_ + 1) * F, k * F:(k + 1) * F] = cell(f'{prefix}_{pose}_{k}')
+    for i, d in enumerate(deaths): sheet[len(rows) * F:(len(rows) + 1) * F, i * F:(i + 1) * F] = cell(f'{prefix}_{d}')
+    save(sheet, out)
+    return {'file': out + '.png', 'frame': F, 'rows': {p: i for i, p in enumerate(rows)}, 'deathRow': len(rows), 'w': 1.9, 'h': 1.9}
 
 def pickups():
     out = {}
@@ -520,6 +521,7 @@ def main():
     S.update(pickups())
     man['sprites'] = S
     man['vc'] = soldier()
+    man['rusher'] = soldier('rusher', 'spr_rusher', ('idle', 'run1', 'run2', 'run3', 'run4', 'attack1', 'attack2', 'pain'))   # melee enemy
     man['weapon'] = weapon()
     man.update(sky())
     # one shared palette for everything, used both on the files and by the in-game palette shader

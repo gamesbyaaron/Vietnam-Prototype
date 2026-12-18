@@ -65,6 +65,9 @@ const CONFIG = {
     shootRange: 24, windup: 0.4, shotInterval: [0.75, 1.1], burst: [2, 4], advance: [1.4, 2.4],
     accuracy: 0.55, accuracyFalloff: 0.02, minAccuracy: 0.08, damage: [3, 7], painTime: 0.22,
   },
+  // melee rusher: sprints straight at you a little faster than you can run (player moveSpeed 8.5)
+  rusher: { health: 45, speed: 9.2, reach: 1.5, windup: 0.28, swingInterval: 0.75, damage: [12, 18], painTime: 0.18 },
+  rushersPerWave: [1, 2, 3, 3, 5],           // how many of each wave's enemies are rushers
 };
 const W = CONFIG.W, H = CONFIG.H;
 const glCanvas = document.getElementById('gl'), hud = document.getElementById('hud');
@@ -505,14 +508,17 @@ function beep(f, dur, type, vol, slide) {
   } catch (e) { /* ignore */ }
 }
 const rand = (a, b) => a + Math.random() * (b - a);
-function spawnEnemy(gapX) {
-  const V = M.vc, t = TEX[V.file].clone(); t.needsUpdate = true; t.repeat.set(1 / 8, 1 / 9);
+function spawnEnemy(gapX, type) {
+  type = type || 'rifle';
+  const V = type === 'rusher' ? M.rusher : M.vc, t = TEX[V.file].clone(); t.needsUpdate = true; t.repeat.set(1 / 8, 1 / 9);
   const g = new THREE.PlaneGeometry(V.w, V.h); g.translate(0, V.h / 2, 0);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(0.95, 0.95, 0.95) }));
   const x = gapX + rand(-0.3, 0.3), z = northEdge(gapX) - rand(5, 7);
   m.position.set(x, 0, z); scene.add(m);
-  enemies.push({ m, t, x, z, gapX, face: 0, hp: CONFIG.enemy.health, state: 'emerge', timer: 0, shots: 0,
-                 painT: 0, flashT: 0, deadT: 0, animT: Math.random() * 3, lateral: rand(-6, 6) });
+  const R = type === 'rusher';
+  enemies.push({ m, t, x, z, gapX, type, sheet: V, face: 0, hp: R ? CONFIG.rusher.health : CONFIG.enemy.health,
+                 speed: R ? CONFIG.rusher.speed : CONFIG.enemy.speed, state: 'emerge', timer: 0, shots: 0,
+                 painT: 0, flashT: 0, deadT: 0, animT: Math.random() * 3, lateral: R ? 0 : rand(-6, 6) });
 }
 function inCorridor(e) { return e.state === 'emerge' || (Math.abs(e.x - e.gapX) < 1.0 && e.z < northEdge(e.gapX) + 1.2); }
 function enemyBlocked(e, x, z) {
@@ -536,7 +542,7 @@ function clearLine(x0, z0, x1, z1) {
   return true;
 }
 function moveEnemy(e, dx, dz, dt) {
-  const l = Math.hypot(dx, dz) || 1, sp = CONFIG.enemy.speed * dt;
+  const l = Math.hypot(dx, dz) || 1, sp = e.speed * dt;
   for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {          // steer round mounds and trees
     const c = Math.cos(turn), s2 = Math.sin(turn);
     const vx = (dx * c - dz * s2) / l, vz = (dx * s2 + dz * c) / l;
@@ -553,7 +559,7 @@ function hurtEnemy(e, dmg) {
     if (Math.random() < CONFIG.healthDropChance) addPickup('health', e.x, e.z);
     return;
   }
-  e.painT = CONFIG.enemy.painTime; beep(300, 0.05, 'square', 0.03);
+  e.painT = e.type === 'rusher' ? CONFIG.rusher.painTime : CONFIG.enemy.painTime; beep(300, 0.05, 'square', 0.03);
   if (e.state === 'shoot') e.timer = Math.max(e.timer, 0.3);
 }
 function updateEnemies(dt) {
@@ -563,10 +569,29 @@ function updateEnemies(dt) {
     e.animT += dt; if (e.painT > 0) e.painT -= dt; if (e.flashT > 0) e.flashT -= dt;
     const dx = player.x - e.x, dz = player.z - e.z, dist = Math.hypot(dx, dz);
     if (e.state === 'emerge') {                       // walk straight out of the trees through the opening
-      e.z += C.speed * dt; e.face = 0;
-      if (e.z > northEdge(e.gapX) + 1.4) { e.state = 'advance'; e.timer = rand(0.6, 1.4); }
+      e.z += (e.type === 'rusher' ? e.speed * 0.6 : C.speed) * dt; e.face = 0;
+      if (e.z > northEdge(e.gapX) + 1.4) {
+        if (e.type === 'rusher') { e.state = 'charge'; beep(620, 0.35, 'sawtooth', 0.035, 380); }   // the yell
+        else { e.state = 'advance'; e.timer = rand(0.6, 1.4); }
+      }
       continue;
     }
+    if (e.type === 'rusher') {                        // melee: sprint at the player, swing when in reach
+      const RC = CONFIG.rusher;
+      if (e.state === 'charge') {
+        if (e.painT <= 0) moveEnemy(e, dx, dz, dt);
+        if (dist < RC.reach) { e.state = 'swing'; e.timer = RC.windup; e.flashT = 0; }
+      } else if (e.state === 'swing') {
+        e.face = Math.atan2(dx, dz);
+        if (dist > RC.reach + 0.6) { e.state = 'charge'; continue; }
+        e.timer -= dt;
+        if (e.timer <= 0) {
+          e.flashT = 0.2; beep(200, 0.08, 'square', 0.04, -120);
+          hurtPlayer(Math.round(rand(RC.damage[0], RC.damage[1] + 1) - 0.5));
+          e.timer = RC.swingInterval;
+        }
+      }
+    } else
     if (e.state === 'advance') {
       e.timer -= dt;
       if (e.painT <= 0) {
@@ -598,16 +623,17 @@ function updateEnemies(dt) {
   }
 }
 function drawEnemies() {
-  const R = M.vc.rows;
   for (const e of enemies) {
+    const R = e.sheet.rows;
     e.m.position.set(e.x, 0, e.z);
     e.m.rotation.y = camera.rotation.y;
     let col, row;
-    if (e.state === 'dead') { col = Math.min(3, (e.deadT / 0.11) | 0); row = M.vc.deathRow; }
+    if (e.state === 'dead') { col = Math.min(3, (e.deadT / 0.11) | 0); row = e.sheet.deathRow; }
     else {
       const g = Math.atan2(camera.position.x - e.x, camera.position.z - e.z);
       const k = Math.round((e.face - g) / (Math.PI / 4)); col = ((k % 8) + 8) % 8;
-      row = e.painT > 0 ? R.pain : e.state === 'shoot' ? (e.flashT > 0 ? R.fire : R.aim) : R['walk' + ((((e.animT * 7) | 0) & 3) + 1)];
+      if (e.type === 'rusher') row = e.painT > 0 ? R.pain : e.state === 'swing' ? (e.flashT > 0 ? R.attack2 : R.attack1) : R['run' + ((((e.animT * 12) | 0) & 3) + 1)];
+      else row = e.painT > 0 ? R.pain : e.state === 'shoot' ? (e.flashT > 0 ? R.fire : R.aim) : R['walk' + ((((e.animT * 7) | 0) & 3) + 1)];
     }
     e.t.offset.set(col / 8, 1 - (row + 1) / 9);
   }
@@ -615,15 +641,20 @@ function drawEnemies() {
 
 /* ---- waves ---- */
 const game = { state: 'title', t: 0, wave: 0, toSpawn: 0, spawnT: 0, breakT: 0, kills: 0, msg: '', msgT: 0 };
+let spawnQueue = [];
 function startWave(n) {
   game.wave = n; game.toSpawn = CONFIG.waves[n - 1]; game.spawnT = 0.5;
+  const r = Math.min(game.toSpawn, CONFIG.rushersPerWave[n - 1] || 0);
+  spawnQueue = Array(game.toSpawn - r).fill('rifle').concat(Array(r).fill('rusher'));
+  for (let i = spawnQueue.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [spawnQueue[i], spawnQueue[j]] = [spawnQueue[j], spawnQueue[i]]; }
+  if (spawnQueue[0] === 'rusher' && spawnQueue.length > 1) spawnQueue.push(spawnQueue.shift());   // riflemen lead the way
   game.msg = 'WAVE ' + n + ' / ' + CONFIG.waves.length; game.msgT = 2.5;
 }
 let gapToggle = 0;
 function updateWaves(dt) {
   if (game.toSpawn > 0) {
     game.spawnT -= dt;
-    if (game.spawnT <= 0) { spawnEnemy(SPAWN_GAPS[gapToggle++ % SPAWN_GAPS.length]); game.toSpawn--; game.spawnT = CONFIG.spawnInterval * rand(0.7, 1.3); }
+    if (game.spawnT <= 0) { spawnEnemy(SPAWN_GAPS[gapToggle++ % SPAWN_GAPS.length], spawnQueue.shift()); game.toSpawn--; game.spawnT = CONFIG.spawnInterval * rand(0.7, 1.3); }
     return;
   }
   if (enemies.some(e => e.state !== 'dead')) return;
@@ -820,7 +851,7 @@ function drawHud(dt) {
       hudText('LZ X-RAY  -  14 NOVEMBER 1965', W / 2, 116, 11, '#c8c0a0', 'center');
       hudText('Hold the LZ. They are coming out of the tree line to the north.', W / 2, 146, 10, '#ddd', 'center');
       hudText('Your rifle fires on its own when the reticle is on an enemy.', W / 2, 160, 10, '#ddd', 'center');
-      hudText('The crates by the Huey refill your ammo.', W / 2, 174, 10, '#ddd', 'center');
+      hudText('Machete rushers outrun you: turn and shoot.  Crates by the Huey refill ammo.', W / 2, 174, 10, '#ddd', 'center');
       if ((performance.now() / 500 | 0) % 2) hudText(tap + ' TO START', W / 2, 214, 14, '#fff', 'center');
     } else if (game.state === 'dead') {
       hudText('KILLED IN ACTION', W / 2, 112, 28, '#ff5a40', 'center');
@@ -860,7 +891,7 @@ async function start() {
   const files = new Set();
   Object.values(M.textures).forEach(f => files.add(f));
   Object.values(M.sprites).forEach(s => files.add(s.file));
-  files.add(M.iadrang.ground.file); files.add(M.vc.file); files.add(M.sky); M.mountains.forEach(f => files.add(f));
+  files.add(M.iadrang.ground.file); files.add(M.vc.file); files.add(M.rusher.file); files.add(M.sky); M.mountains.forEach(f => files.add(f));
   const mipped = f => f.startsWith('tex_') || f.startsWith('ground');
   await Promise.all([...files].map(f => loadTex(f, mipped(f)).then(t => { TEX[f] = t; })));
   for (const k of ['idle', 'fire']) WEAPON[k] = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'art/' + M.weapon[k]; });
