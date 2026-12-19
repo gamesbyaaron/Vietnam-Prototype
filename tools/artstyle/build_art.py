@@ -31,8 +31,8 @@ BANYAN = (-3.0, -5.0)
 # Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
 IADRANG = {'lane': [-9.0, 9.0, -45.0, 30.0],          # x0, x1, north edge z, south edge z: 18 m wide, 75 m long
            'heli': [-2.8, 18.0], 'start': [0.0, 11.5],          # Huey turned side-on (nose west), so you can walk round it
-           # a narrow trampled path through the forest, from the clearing's north edge to the central spawn
-           'path': [(0.0, 0.0), (1.5, -8.0), (-1.5, -18.0), (1.0, -28.0), (-0.5, -36.0), (0.0, -44.0)],
+           # a straight trampled path through the forest, from the clearing's north edge to the central spawn
+           'path': [(0.0, 2.0), (0.0, -44.0)],
            # the open clearing around the Huey and the start: an oval across the whole lane width,
            # from behind the Huey to about 14 m in front of the start
            'clearing': {'cx': 0.0, 'cz': 14.5, 'rx': 16.0, 'rz': 15.5}}

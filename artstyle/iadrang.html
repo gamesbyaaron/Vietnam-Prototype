@@ -453,10 +453,11 @@ function buildLZ() {
   buildHuey(L.heli[0], L.heli[1]);
   // elephant grass in clumps, thicker towards the edges; short grass scattered everywhere
   const keepClear = (x, z) => inClearing(x, z, -1) || Math.hypot(x - L.start[0], z - L.start[1]) < 2.5
-    || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3));   // keep the trail openings clear
+    || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3))    // keep the trail openings clear
+    || Math.abs(x - pathX(z)) < 0.9;                                           // and the middle of the path
   // the forest in the lane: about 55 trees spread evenly (best-candidate sampling), at least 2 m
   // between any two trunks, four big-trunked banyans for cover. The open ground around the Huey,
-  // the start, a path up the middle (about 3.4 m between trunks) and the ground in front of
+  // the start, a straight path up the middle to the central spawn (about 3.4 m between trunks) and the ground in front of
   // every trail opening stay clear.
   const TRUNK_GAP = 2.0, TREE_COUNT = 55, laneTrees = [];
   const openingClear = (x, z) => SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - (g.x + g.dx * 3), z - (g.z + g.dz * 3)) < 3.8));
@@ -473,6 +474,7 @@ function buildLZ() {
     blobShadow(x, z, banyan ? 3.4 : 2.0, 0.36); colliders.circles.push([x, z, r]);
     for (let k = 0; k < 2; k++) {                       // undergrowth at the foot (looks only, doesn't block)
       const ba = rnd() * Math.PI * 2, bd = r + 0.6 + rnd() * 1.0;
+      if (Math.abs(x + Math.cos(ba) * bd - pathX(z + Math.sin(ba) * bd)) < 1.0) continue;   // undergrowth may edge the path, not fill it
       addSprite(rnd() < 0.45 ? bushK() : rnd() < 0.5 ? grassK() : 'fern' + ((rnd() * 2) | 0), x + Math.cos(ba) * bd, z + Math.sin(ba) * bd, { scale: 0.5 + rnd() * 0.3 });
     }
   };
