@@ -29,13 +29,8 @@ TRAIL = [(1.5, 21), (2.5, 14), (0.5, 8), (-3, 4), (-8, 2.5), (-13, 1.5), (-17, 1
 POOL = (4.0, -14.5, 3.2)                          # x, z, radius
 BANYAN = (-3.0, -5.0)
 # Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
-IADRANG = {'lane': [-12.5, 12.5, -30.5, 27.5],       # x0, x1, north edge z, south edge z: 25 m wide, 58 m long (the version 7 lane)
-           'heli': [-2.8, 18.0], 'start': [0.0, 11.5],          # Huey turned side-on (nose west), so you can walk round it
-           # a straight trampled path through the forest, from the clearing's north edge to the central spawn
-           'path': [(-1.65, 1.0), (-1.65, -29.0)],
-           # the open clearing around the Huey and the start: an oval across the whole lane width,
-           # from behind the Huey to about 14 m in front of the start
-           'clearing': {'cx': 0.0, 'cz': 14.5, 'rx': 13.0, 'rz': 13.5}}
+IADRANG = {'lane': [-12.5, 12.5, -27.5, 27.5], 'spawn': [-12.5, 12.5, -38.0, -27.5], 'heli': [0.0, 21.0], 'start': [0.0, 13.0],
+           'path': [(0.0, 17.0), (1.5, 8.0), (-1.5, -2.0), (1.0, -12.0), (-0.5, -22.0), (0.5, -34.0)]}
 
 # ---------------------------------------------------------------- colour helpers
 def to_np(im): return np.asarray(im.convert('RGBA')).astype(np.float32) / 255
@@ -157,7 +152,7 @@ def ground():
 def ground_iadrang():
     """Baked floor for the Ia Drang map: dry-season grass, red earth breaking through, the LZ flattened
     by rotor wash around the Huey, a trampled path north to the spawn draw. 10 px per metre."""
-    X0, X1, Z0, Z1, PPM = -20.0, 20.0, -60.0, 36.0, 10
+    X0, X1, Z0, Z1, PPM = -22.0, 22.0, -46.0, 34.0, 10
     Wd, Hd = int((X1 - X0) * PPM), int((Z1 - Z0) * PPM)
     zz, xx = np.mgrid[0:Hd, 0:Wd].astype(np.float32)
     X = xx / PPM + X0; Z = zz / PPM + Z0
@@ -173,22 +168,16 @@ def ground_iadrang():
     m = mask(np.clip((n3 - 0.58) * 3, 0, 1)); out[m] = grass[m] * 0.95                 # greener patches
     m = mask(np.clip((n1 - 0.62) * 3.5, 0, 1)); out[m] = lat[m] * 0.92                 # red earth breaking through
     hx, hz = IADRANG['heli']
-    lz = np.clip((8.0 - np.hypot((X - hx - 2.8) * 0.8, Z - hz)) / 3.0, 0, 1)                         # rotor wash: flattened, dusty
+    lz = np.clip((7.5 - np.hypot(X - hx, Z - hz)) / 3.0, 0, 1)                         # rotor wash: flattened, dusty
     m = mask(lz * 0.9); out[m] = (lat[m] * 0.55 + dry[m] * 0.6)
-    sp = np.clip((-Z - (-IADRANG['lane'][2] - 3)) / 3, 0, 1)                            # beaten earth at the north spawn
-    m = mask(sp * 0.75); out[m] = lat[m] * 0.8
-    widen = 0.0
-    edge = np.clip(np.maximum(np.abs(X) - (IADRANG['lane'][1] + widen - 2), Z - (IADRANG['lane'][3] - 2)) / 2.5, 0, 1)   # leaf litter under the tree lines
-    m = mask(edge); out[m] = litter[m] * 0.9
-    hx2, hz2 = IADRANG['heli']                                                          # forest floor everywhere the trees grow
-    C = IADRANG['clearing']
-    ell = np.sqrt(((X - C['cx']) / C['rx']) ** 2 + ((Z - C['cz']) / C['rz']) ** 2)
-    forest = np.clip((ell - 1) * 5, 0, 1)
-    m = mask(forest * np.clip((n3 - 0.25) * 1.6, 0, 1)); out[m] = litter[m] * 0.88
-    d = np.full(X.shape, 99.0, np.float32)
+    d = np.full(X.shape, 1e9, np.float32)
     P = IADRANG['path']
     for a, b in zip(P, P[1:]): d = np.minimum(d, seg_dist(X, Z, a, b))
-    m = mask(np.clip((1.2 - d) / 0.6, 0, 1) * 0.8); out[m] = lat[m] * 0.85              # trampled path north
+    m = mask(np.clip((1.3 - d) / 0.9, 0, 1) * 0.8); out[m] = lat[m] * 0.85              # trampled path north
+    sp = np.clip((-Z - 27.5) / 3, 0, 1)                                                 # the spawn draw: bare, beaten earth
+    m = mask(sp * 0.75); out[m] = lat[m] * 0.8
+    edge = np.clip(np.maximum(np.abs(X) - 10.5, Z - 25.5) / 2.5, 0, 1)                  # leaf litter under the tree lines
+    m = mask(edge); out[m] = litter[m] * 0.9
     a = np.ones((Hd, Wd, 4), np.float32); a[..., :3] = np.clip(out, 0, 1)
     save(a, 'ground_iadrang')
     return {'file': 'ground_iadrang.png', 'x0': X0, 'x1': X1, 'z0': Z0, 'z1': Z1}
