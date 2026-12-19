@@ -29,13 +29,13 @@ TRAIL = [(1.5, 21), (2.5, 14), (0.5, 8), (-3, 4), (-8, 2.5), (-13, 1.5), (-17, 1
 POOL = (4.0, -14.5, 3.2)                          # x, z, radius
 BANYAN = (-3.0, -5.0)
 # Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
-IADRANG = {'lane': [-9.0, 9.0, -28.0, 30.0],          # x0, x1, north edge z, south edge z: 18 m wide, 58 m long
+IADRANG = {'lane': [-12.5, 12.5, -30.5, 27.5],       # x0, x1, north edge z, south edge z: 25 m wide, 58 m long (the version 7 lane)
            'heli': [-2.8, 18.0], 'start': [0.0, 11.5],          # Huey turned side-on (nose west), so you can walk round it
            # a straight trampled path through the forest, from the clearing's north edge to the central spawn
-           'path': [(0.0, 2.0), (0.0, -27.0)],
+           'path': [(-1.65, 1.0), (-1.65, -29.0)],
            # the open clearing around the Huey and the start: an oval across the whole lane width,
            # from behind the Huey to about 14 m in front of the start
-           'clearing': {'cx': 0.0, 'cz': 14.5, 'rx': 16.0, 'rz': 15.5}}
+           'clearing': {'cx': 0.0, 'cz': 14.5, 'rx': 13.0, 'rz': 13.5}}
 
 # ---------------------------------------------------------------- colour helpers
 def to_np(im): return np.asarray(im.convert('RGBA')).astype(np.float32) / 255
@@ -177,7 +177,7 @@ def ground_iadrang():
     m = mask(lz * 0.9); out[m] = (lat[m] * 0.55 + dry[m] * 0.6)
     sp = np.clip((-Z - (-IADRANG['lane'][2] - 3)) / 3, 0, 1)                            # beaten earth at the north spawn
     m = mask(sp * 0.75); out[m] = lat[m] * 0.8
-    widen = 3.0 * np.clip((Z - 3) / 7, 0, 1) ** 2 * (3 - 2 * np.clip((Z - 3) / 7, 0, 1))   # matches lzWiden in the page
+    widen = 0.0
     edge = np.clip(np.maximum(np.abs(X) - (IADRANG['lane'][1] + widen - 2), Z - (IADRANG['lane'][3] - 2)) / 2.5, 0, 1)   # leaf litter under the tree lines
     m = mask(edge); out[m] = litter[m] * 0.9
     hx2, hz2 = IADRANG['heli']                                                          # forest floor everywhere the trees grow
