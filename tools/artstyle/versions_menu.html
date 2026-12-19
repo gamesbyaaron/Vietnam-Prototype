@@ -1,0 +1,64 @@
+<title>Ia Drang Versions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  :root { --bg: #11140e; --panel: #1b2015; --line: #3a4129; --fg: #e4dcbc; --dim: #a39d82; --accent: #c8b45a; --go: #5d6b34;
+          --display: 'Stardos Stencil', 'Courier New', monospace; --body: 'Courier Prime', 'Courier New', monospace; color-scheme: dark; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); }
+  #menu { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding-block: 28px 40px;
+          padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  h1 { font-family: var(--display); font-size: clamp(34px, 7vw, 56px); letter-spacing: .06em; margin: 0; text-wrap: balance; color: var(--accent); }
+  .sub { color: var(--dim); margin: 6px 0 24px; letter-spacing: .04em; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  li { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .num { font-family: var(--display); color: var(--accent); font-size: 15px; letter-spacing: .12em; }
+  .title { font-size: 16px; line-height: 1.35; flex: 1; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; letter-spacing: .04em; padding: 9px 12px; border-radius: 3px; cursor: pointer;
+           background: var(--go); color: #f3edd2; border: 1px solid #7d8a4b; }
+  button.alt { background: transparent; color: var(--fg); border-color: var(--line); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  li.latest { border-color: var(--accent); }
+  .tag { font-size: 11px; color: var(--bg); background: var(--accent); padding: 2px 6px; border-radius: 2px; margin-left: 8px; letter-spacing: .08em; vertical-align: 2px; }
+  #game { position: fixed; inset: 0; background: #000; }
+  #game iframe { width: 100%; height: 100%; border: 0; display: block; }
+  #back { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); z-index: 5;
+          font-size: 13px; padding: 7px 11px; background: rgba(17,20,14,.8); border-color: var(--line); color: var(--fg); }
+  #now { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: calc(92px + env(safe-area-inset-left, 0px)); z-index: 5;
+         font-size: 12px; color: var(--fg); opacity: .8; text-shadow: 0 1px 0 #000; }
+  [hidden] { display: none !important; }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime&family=Stardos+Stencil:wght@700&display=swap">
+<div id="menu">
+  <h1>IA DRANG</h1>
+  <p class="sub">LZ X-Ray, November 1965 &middot; every version of the map, playable as it was</p>
+  <ol id="list"></ol>
+</div>
+<div id="game" hidden><iframe id="frame" title="Ia Drang" allow="fullscreen; autoplay"></iframe></div>
+<button id="back" hidden type="button">&larr; Menu</button>
+<span id="now" hidden></span>
+<script>
+const VERSIONS = /*VERSIONS*/[];
+const list = document.getElementById('list'), game = document.getElementById('game'), frame = document.getElementById('frame');
+const back = document.getElementById('back'), now = document.getElementById('now'), menu = document.getElementById('menu');
+for (const v of VERSIONS) {
+  const li = document.createElement('li'); if (v.n === VERSIONS.length) li.className = 'latest';
+  li.innerHTML = `<div class="num">VERSION ${v.n}${v.n === VERSIONS.length ? '<span class="tag">LATEST</span>' : ''}</div><div class="title"></div><div class="row"></div>`;
+  li.querySelector('.title').textContent = v.title;
+  const row = li.querySelector('.row');
+  const btn = (label, hash, alt) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (alt) b.className = 'alt';
+    b.onclick = () => launch(v, hash, label); row.appendChild(b); };
+  if (v.play) { btn('With enemies', ''); btn('Without enemies', '#noenemies', true); } else btn('Walk around', '');
+  list.appendChild(li);
+}
+function launch(v, hash, label) {
+  frame.src = `v${v.n}/index.html${hash}`;
+  menu.hidden = true; game.hidden = false; back.hidden = false; now.hidden = false;
+  now.textContent = `Version ${v.n} - ${label.toLowerCase()}`;
+  frame.onload = () => { try { frame.focus(); frame.contentWindow.focus(); } catch (e) {} };
+}
+back.onclick = () => {
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+  frame.src = 'about:blank'; game.hidden = true; back.hidden = true; now.hidden = true; menu.hidden = false;
+};
+</script>

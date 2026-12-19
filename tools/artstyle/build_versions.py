@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Build the Ia Drang version launcher: a menu page plus every saved version of the map, each run
+from its own commit's code and art, so it plays exactly as it did.
+
+  python3 tools/artstyle/build_versions.py OUT_DIR
+
+OUT_DIR/index.html          the menu (versions_menu.html)
+OUT_DIR/vN/index.html       version N, patched to load shared assets, optional '#noenemies'
+OUT_DIR/vN/manifest.json    that version's art manifest
+OUT_DIR/assets/<hash>.png   every art file, stored once even when versions share it
+OUT_DIR/vendor/three.min.js"""
+import hashlib, io, json, os, subprocess, sys, tarfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+VERSIONS = [  # (commit, title, has gameplay)
+    ('57c2cdb', 'Layout only: posed riflemen in the rock draw', False),
+    ('6381fb1', 'North end becomes a tree line with rock shoulders', False),
+    ('2dc2a76', 'Gameplay: five waves and auto-fire', True),
+    ('fe86502', 'Machete rushers join the waves', True),
+    ('9409ef4', 'Longer waves, melee-heavy first', True),
+    ('7c04e92', 'Tougher enemies, doubling spawn bursts', True),
+    ('d2ecfeb', 'Two corner spawns on the flanks', True),
+    ('de95665', 'Groves of trees instead of termite mounds', True),
+    ('24a6ef6', 'Dense, evenly spread forest', True),
+    ('4f415cf', 'Longer, narrower lane with a clearing at the start', True),
+]
+
+def git(*a): return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True).stdout
+
+def patch(html, art_map):
+    inject = ("'use strict';\nconst ART_MAP = " + json.dumps(art_map, separators=(',', ':')) + ";\n"
+              "function ART_URL(f) { return '../assets/' + (ART_MAP[f] || f); }\n"
+              "const NO_ENEMIES = location.hash === '#noenemies';   // launched from the menu without enemies\n")
+    reps = [("<script src=\"vendor/three.min.js\"></script>", "<script src=\"../vendor/three.min.js\"></script>"),
+            ("'use strict';", inject),
+            ("loader.load('art/' + file,", "loader.load(ART_URL(file),"),
+            ("fetch('art/manifest.json')", "fetch('manifest.json')"),
+            ("im.src = 'art/' + M.weapon[k]", "im.src = ART_URL(M.weapon[k])")]
+    for a, b in reps:
+        assert html.count(a) >= 1, a
+        html = html.replace(a, b, 1)
+    if 'function updateWaves(dt) {' in html:
+        html = html.replace('function updateWaves(dt) {', 'function updateWaves(dt) {\n  if (NO_ENEMIES) return;', 1)
+    assert "'art/" not in html
+    return html
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(os.path.join(out, 'assets'), exist_ok=True); os.makedirs(os.path.join(out, 'vendor'), exist_ok=True)
+    open(os.path.join(out, 'vendor', 'three.min.js'), 'wb').write(git('show', 'HEAD:artstyle/vendor/three.min.js'))
+    menu = []
+    for n, (commit, title, play) in enumerate(VERSIONS, 1):
+        tar = tarfile.open(fileobj=io.BytesIO(git('archive', commit, 'artstyle/art')))
+        art_map, manifest = {}, None
+        for m in tar.getmembers():
+            if not m.isfile(): continue
+            name, data = os.path.basename(m.name), tar.extractfile(m).read()
+            if name == 'manifest.json': manifest = data; continue
+            h = hashlib.sha1(data).hexdigest()[:12] + os.path.splitext(name)[1]
+            p = os.path.join(out, 'assets', h)
+            if not os.path.exists(p): open(p, 'wb').write(data)
+            art_map[name] = h
+        d = os.path.join(out, f'v{n}'); os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'manifest.json'), 'wb').write(manifest)
+        html = git('show', f'{commit}:artstyle/iadrang.html').decode()
+        open(os.path.join(d, 'index.html'), 'w').write(patch(html, art_map))
+        menu.append({'n': n, 'title': title, 'play': play, 'commit': commit})
+    page = open(os.path.join(ROOT, 'tools', 'artstyle', 'versions_menu.html')).read()
+    open(os.path.join(out, 'index.html'), 'w').write(page.replace('/*VERSIONS*/[]', json.dumps(menu)))
+    n_assets = len(os.listdir(os.path.join(out, 'assets')))
+    print(f'{len(VERSIONS)} versions, {n_assets} unique art files -> {out}')
+
+if __name__ == '__main__':
+    main()

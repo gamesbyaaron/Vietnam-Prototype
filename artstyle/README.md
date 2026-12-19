@@ -64,3 +64,7 @@ so you can back away while turning to shoot. Tuning (waves, damage, accuracy, au
 
 Open `/artstyle/iadrang.html`. Layout lives in `heightAt()`/the edge functions and `buildLZ()`;
 the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`ground_iadrang`, `egrass`).
+
+## Version launcher
+
+`python3 tools/artstyle/build_versions.py <out_dir>` builds a start menu with every Ia Drang version (v1–v10) taken from git history. Each version can be played with enemies, or without them (`#noenemies`). Versions 1–2 had no gameplay, so they only offer "Walk around".
