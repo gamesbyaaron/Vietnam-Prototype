@@ -217,12 +217,14 @@ const LANE = { x0: -9, x1: 9, z0: -45, z1: 30 };                  // 18 m wide, 
 const SIDE_SPAWN = { gaps: [-37, -33] };                         // z of the two trail openings on each side
 function sideShoulder(z) { return smooth(-31.5, -30, z) * (1 - smooth(-26, -24.5, z)); }   // rock just south of each side spawn
 function sideRock(z) { return Math.max(1 - smooth(-40.5, -39, z), sideShoulder(z)); }      // 1 = rock on the side wall, 0 = tree line
-function westEdge(z) { return LANE.x0 + (fbm(z * 0.17, 41) - 0.5) * 2.0 + 1.0 * bump(z, -14, 2.2) + 0.8 * bump(z, 2, 2.0) + 1.6 * sideShoulder(z); }
-function eastEdge(z) { return LANE.x1 + (fbm(z * 0.17, 43) - 0.5) * 2.0 - 1.0 * bump(z, -20, 2.4) - 0.8 * bump(z, 7, 2.0) - 1.6 * sideShoulder(z); }
+function lzWiden(z) { return 3.0 * smooth(3, 10, z); }   // the lane opens out ~3 m each side around the LZ
+function westEdge(z) { return LANE.x0 - lzWiden(z) + (fbm(z * 0.17, 41) - 0.5) * 2.0 + 1.0 * bump(z, -14, 2.2) + 0.8 * bump(z, 2, 2.0) + 1.6 * sideShoulder(z); }
+function eastEdge(z) { return LANE.x1 + lzWiden(z) + (fbm(z * 0.17, 43) - 0.5) * 2.0 - 1.0 * bump(z, -20, 2.4) - 0.8 * bump(z, 7, 2.0) - 1.6 * sideShoulder(z); }
 function southEdge(x) { return LANE.z1 + (fbm(x * 0.2, 45) - 0.5) * 2.0; }
 function northEdge(x) { return LANE.z0 + (fbm(x * 0.2, 47) - 0.5) * 1.6 + 4.0 * smooth(5, 7.5, Math.abs(x)); }   // rock shoulders jut in at the corners
 function northRock(x) { return smooth(4.2, 6.2, Math.abs(x)); }      // 0 = the tree line in the middle, 1 = rock
 const SPAWN_GAPS = [2.3, -2.3];
+const SUPPLY = [-3.2, 23.0];                         // ammo crates, behind the Huey's cargo door
 // the open clearing around the Huey and the start: an oval across the whole lane, ragged at its edge
 function pathX(z) {                        // x of the narrow trampled path at a given z (from the art manifest)
   const P = M.iadrang.layout.path;
@@ -359,14 +361,14 @@ function odTexture(text) {
   return t;
 }
 function buildHuey(x, z) {
-  const H = new THREE.Group(); H.position.set(x, 0, z); scene.add(H);
+  const H = new THREE.Group(); H.position.set(x, 0, z); H.rotation.y = Math.PI / 2; scene.add(H);   // nose west, tail east
   const od = new THREE.MeshLambertMaterial({ map: odTexture() }), odDark = new THREE.MeshLambertMaterial({ color: 0x2e3220 });
   const glass = new THREE.MeshLambertMaterial({ color: 0x3a4a52 }), black = new THREE.MeshBasicMaterial({ color: 0x0a0b08 });
   const metal = new THREE.MeshLambertMaterial({ color: 0x2a2c26 });
   const part = (geo, mat, px, py, pz, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.set(rx || 0, ry || 0, rz || 0); H.add(m); return m; };
   const B = (w, h, d) => setBoxUV(new THREE.BoxGeometry(w, h, d), 1.6);
   const sk = 0.55;                                         // skid height: the body sits on the skids
-  part(B(2.5, 1.9, 4.4), od, 0, sk + 0.95, 0);             // cabin (nose is -z, north)
+  part(B(2.5, 1.9, 4.4), od, 0, sk + 0.95, 0);             // cabin (nose is local -z; the group is turned so it points west)
   part(B(2.3, 1.3, 1.5), od, 0, sk + 0.75, -2.9);          // nose
   part(B(2.2, 0.06, 1.2), glass, 0, sk + 1.75, -2.55, -0.55);       // sloped windscreen
   part(B(2.25, 0.6, 0.06), glass, 0, sk + 1.2, -3.66);              // chin windows
@@ -389,8 +391,8 @@ function buildHuey(x, z) {
     part(new THREE.CylinderGeometry(0.06, 0.06, 4.6, 6), metal, s * 1.25, 0.08, -0.3, Math.PI / 2);
     for (const cz of [-1.3, 1.1]) part(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 5), metal, s * 1.2, 0.33, cz, 0, 0, s * 0.35);
   }
-  blobShadow(x, z + 1.5, 5.5, 0.45);
-  colliders.boxes.push([x - 1.6, z - 3.8, x + 1.6, z + 2.4], [x - 0.8, z + 2.4, x + 0.8, z + 9.4]);
+  blobShadow(x + 1.5, z, 5.5, 0.45);
+  colliders.boxes.push([x - 3.8, z - 1.6, x + 2.4, z + 1.6], [x + 2.4, z - 0.8, x + 9.4, z + 0.8]);
 }
 
 function buildLZ() {
@@ -425,7 +427,7 @@ function buildLZ() {
     treeLine(westEdge(z), z, -1, 0, 0, 1, 1.5, open);
     treeLine(eastEdge(z), z, 1, 0, 0, 1, 1.5, open);
   }
-  for (let x = -9; x <= 9; x += 1.5) treeLine(x, southEdge(x), 0, 1, 1, 0, 1.5);
+  for (let x = -13; x <= 13; x += 1.5) treeLine(x, southEdge(x), 0, 1, 1, 0, 1.5);
   // north: the tree line the enemies come out of, with two trail openings
   for (let x = -5; x <= 5; x += 1.25) {
     const open = SPAWN_GAPS.some(g => Math.abs(x - g) < 0.8);
@@ -454,13 +456,13 @@ function buildLZ() {
     || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3));   // keep the trail openings clear
   // the forest in the lane: about 55 trees spread evenly (best-candidate sampling), at least 2 m
   // between any two trunks, four big-trunked banyans for cover. The open ground around the Huey,
-  // the start, a narrow path up the middle (about 2 m between trunks) and the ground in front of
+  // the start, a path up the middle (about 3.4 m between trunks) and the ground in front of
   // every trail opening stay clear.
   const TRUNK_GAP = 2.0, TREE_COUNT = 55, laneTrees = [];
   const openingClear = (x, z) => SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - (g.x + g.dx * 3), z - (g.z + g.dz * 3)) < 3.8));
   const treeOk = (x, z, r) => pastEdge(x, z) < -1.2 && heightAt(x, z) < 0.05
     && !inClearing(x, z, r) && Math.hypot(x - L.start[0], z - L.start[1]) > 3
-    && !openingClear(x, z) && Math.abs(x - pathX(z)) > 1.0 + r
+    && !openingClear(x, z) && Math.abs(x - pathX(z)) > 1.4 + r
     && laneTrees.every(t => Math.hypot(x - t[0], z - t[1]) >= r + t[2] + TRUNK_GAP);
   const nearest = (x, z) => laneTrees.reduce((m, t) => Math.min(m, Math.hypot(x - t[0], z - t[1]) - t[2]), 99);
   const plant = (x, z, banyan) => {
@@ -507,9 +509,10 @@ function buildLZ() {
     addSprite('tuft' + ((rnd() * 2) | 0), x, z, { scale: 0.4 + rnd() * 0.35 });
   }
   // supplies off-loaded beside the Huey
-  for (const [x, y, z, r] of [[3.4, 0, 24.5, 0.2], [3.5, 0, 25.6, -0.1], [3.45, 0.9, 25.0, 0.4]]) worldBox(0.9, 0.9, 0.9, 'tex_crate.png', x, y, z, 0.9, r);
-  colliders.boxes.push([2.8, 23.9, 4.1, 26.2]);
-  addSprite('ammo', 2.8, 23.2, { tint: 1.0 });
+  const [sx, sz] = SUPPLY;
+  for (const [x, y, z, r] of [[sx - 0.5, 0, sz, 0.2], [sx + 0.6, 0, sz + 0.1, -0.1], [sx, 0.9, sz + 0.05, 0.4]]) worldBox(0.9, 0.9, 0.9, 'tex_crate.png', x, y, z, 0.9, r);
+  colliders.boxes.push([sx - 1.1, sz - 0.65, sx + 1.2, sz + 0.75]);
+  addSprite('ammo', sx, sz - 1.2, { tint: 1.0 });
 }
 
 /* ---- enemies: 8-direction sprites; they spawn behind the north tree line, come out through
@@ -745,7 +748,7 @@ function updatePickups(dt) {
     }
   }
   resupplyT -= dt;
-  const cx = 3.45, cz = 25.0;                         // the crate stack beside the Huey
+  const [cx, cz] = SUPPLY;                            // the crate stack behind the Huey's cabin
   if (resupplyT <= 0 && player.ammo < CONFIG.maxAmmo && Math.hypot(player.x - cx, player.z - cz) < CONFIG.resupplyRadius + 1.2) {
     player.ammo = CONFIG.maxAmmo; resupplyT = CONFIG.resupplyCooldown; player.pickupFx = 1;
     game.msg = 'RESUPPLIED'; game.msgT = 1.5; beep(520, 0.12, 'triangle', 0.05);
@@ -757,8 +760,8 @@ function resetGame() {
   enemies.length = 0;
   for (const p of pickups) scene.remove(p.m);
   pickups.length = 0;
-  addPickup('health', 2.2, 22.6); addPickup('health', -3.0, 21.5);
-  Object.assign(player, { x: 0, z: 13, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
+  addPickup('health', 4.0, 21.5); addPickup('health', -9.0, 15.5);
+  Object.assign(player, { x: M.iadrang.layout.start[0], z: M.iadrang.layout.start[1], yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
   Object.assign(game, { t: 0, wave: 0, toSpawn: 0, breakT: 0, kills: 0, msg: '', msgT: 0 });
   resupplyT = 0; startWave(1); game.state = 'play';
 }
@@ -818,7 +821,7 @@ addEventListener('blur', () => { input.keys = {}; input.fire = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 
 /* ====================== player ====================== */
-const player = { x: 0, z: 13, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 120, hp: 100, hurtFx: 0, pickupFx: 0, target: null };
+const player = { x: 0, z: 11.5, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 120, hp: 100, hurtFx: 0, pickupFx: 0, target: null };
 function blocked(x, z) {
   const r = 0.35;
   if (x < -12 || x > 12 || z < -56 || z > 33) return true;
