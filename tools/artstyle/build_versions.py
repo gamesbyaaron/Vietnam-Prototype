@@ -25,6 +25,7 @@ VERSIONS = [  # (commit, title, has gameplay)
     ('4f415cf', 'Longer, narrower lane with a clearing at the start', True),
     ('66d259f', 'Narrow central path through the forest', True),
     ('aceb6e5', 'Huey side-on with room to loop round it, wider clearing and path', True),
+    ('1487bd5', 'Straight open path from the clearing to the central spawn', True),
 ]
 
 def git(*a): return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True).stdout
