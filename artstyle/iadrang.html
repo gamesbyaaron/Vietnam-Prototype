@@ -224,6 +224,14 @@ function northEdge(x) { return LANE.z0 + (fbm(x * 0.2, 47) - 0.5) * 1.6 + 4.0 * 
 function northRock(x) { return smooth(4.2, 6.2, Math.abs(x)); }      // 0 = the tree line in the middle, 1 = rock
 const SPAWN_GAPS = [2.3, -2.3];
 // the open clearing around the Huey and the start: an oval across the whole lane, ragged at its edge
+function pathX(z) {                        // x of the narrow trampled path at a given z (from the art manifest)
+  const P = M.iadrang.layout.path;
+  for (let i = 0; i < P.length - 1; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[i + 1];
+    if ((z <= az && z >= bz) || (z >= az && z <= bz)) return ax + (bx - ax) * ((z - az) / ((bz - az) || 1));
+  }
+  return 999;
+}
 function inClearing(x, z, pad) {
   const C = M.iadrang.layout.clearing, dx = (x - C.cx) / C.rx, dz = (z - C.cz) / C.rz;
   const wob = 1 + 0.12 * (vnoise(Math.atan2(dz, dx) * 2.5 + 3, 1.7) - 0.5);
@@ -446,12 +454,13 @@ function buildLZ() {
     || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3));   // keep the trail openings clear
   // the forest in the lane: about 55 trees spread evenly (best-candidate sampling), at least 2 m
   // between any two trunks, four big-trunked banyans for cover. The open ground around the Huey,
-  // the start and the ground in front of every trail opening stay clear.
+  // the start, a narrow path up the middle (about 2 m between trunks) and the ground in front of
+  // every trail opening stay clear.
   const TRUNK_GAP = 2.0, TREE_COUNT = 55, laneTrees = [];
   const openingClear = (x, z) => SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - (g.x + g.dx * 3), z - (g.z + g.dz * 3)) < 3.8));
   const treeOk = (x, z, r) => pastEdge(x, z) < -1.2 && heightAt(x, z) < 0.05
     && !inClearing(x, z, r) && Math.hypot(x - L.start[0], z - L.start[1]) > 3
-    && !openingClear(x, z)
+    && !openingClear(x, z) && Math.abs(x - pathX(z)) > 1.0 + r
     && laneTrees.every(t => Math.hypot(x - t[0], z - t[1]) >= r + t[2] + TRUNK_GAP);
   const nearest = (x, z) => laneTrees.reduce((m, t) => Math.min(m, Math.hypot(x - t[0], z - t[1]) - t[2]), 99);
   const plant = (x, z, banyan) => {

@@ -31,6 +31,8 @@ BANYAN = (-3.0, -5.0)
 # Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
 IADRANG = {'lane': [-9.0, 9.0, -45.0, 30.0],          # x0, x1, north edge z, south edge z: 18 m wide, 75 m long
            'heli': [0.0, 21.0], 'start': [0.0, 13.0],
+           # a narrow trampled path through the forest, from the clearing's north edge to the central spawn
+           'path': [(0.0, 0.0), (1.5, -8.0), (-1.5, -18.0), (1.0, -28.0), (-0.5, -36.0), (0.0, -44.0)],
            # the open clearing around the Huey and the start: an oval across the whole lane width,
            # from behind the Huey to about 14 m in front of the start
            'clearing': {'cx': 0.0, 'cz': 14.5, 'rx': 13.0, 'rz': 15.5}}
@@ -182,6 +184,10 @@ def ground_iadrang():
     ell = np.sqrt(((X - C['cx']) / C['rx']) ** 2 + ((Z - C['cz']) / C['rz']) ** 2)
     forest = np.clip((ell - 1) * 5, 0, 1)
     m = mask(forest * np.clip((n3 - 0.25) * 1.6, 0, 1)); out[m] = litter[m] * 0.88
+    d = np.full(X.shape, 99.0, np.float32)
+    P = IADRANG['path']
+    for a, b in zip(P, P[1:]): d = np.minimum(d, seg_dist(X, Z, a, b))
+    m = mask(np.clip((0.9 - d) / 0.6, 0, 1) * 0.8); out[m] = lat[m] * 0.85              # narrow trampled path north
     a = np.ones((Hd, Wd, 4), np.float32); a[..., :3] = np.clip(out, 0, 1)
     save(a, 'ground_iadrang')
     return {'file': 'ground_iadrang.png', 'x0': X0, 'x1': X1, 'z0': Z0, 'z1': Z1}
