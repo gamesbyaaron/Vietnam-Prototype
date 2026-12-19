@@ -67,4 +67,4 @@ the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`gr
 
 ## Version launcher
 
-`python3 tools/artstyle/build_versions.py <out_dir>` builds a start menu with every Ia Drang version (v1–v18) taken from git history. Each version can be played with enemies, or without them (`#noenemies`). Versions 1–2 had no gameplay, so they only offer "Walk around".
+`python3 tools/artstyle/build_versions.py <out_dir>` builds a start menu with every Ia Drang version (v1–v19) taken from git history. Each version can be played with enemies, or without them (`#noenemies`). Versions 1–2 had no gameplay, so they only offer "Walk around".

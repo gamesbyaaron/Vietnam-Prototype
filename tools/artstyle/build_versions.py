@@ -31,6 +31,7 @@ VERSIONS = [  # (commit, title, has gameplay)
     ('5c44865', 'Version 7 map with the sandbags, side-on Huey and a few trees', True),
     ('7fb2690', 'Version 7 map, current gameplay, rushers at 9.2', True),
     ('1e767f3', 'RPG gunners and grenadiers, six waves, replay', True),
+    ('3688461', 'Bodies sink away, tan RPG gunners, green grenadiers, save/load replays', True),
 ]
 
 def git(*a): return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True).stdout
