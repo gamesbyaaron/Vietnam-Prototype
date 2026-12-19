@@ -31,6 +31,10 @@
     border-radius:.8vmin;padding:.8vmin 1.6vmin;min-height:5vmin}
   #replay button.on{background:rgba(170,120,40,.9)}
   #rpTime{min-width:16ch;text-align:center}
+  #load{position:fixed;left:50%;top:91%;transform:translate(-50%,-50%);display:none;z-index:6;padding:1vmin 2.4vmin;
+    font:bold 2.6vmin monospace;color:#f0e8c8;background:rgba(40,46,28,.85);border:2px solid rgba(240,230,190,.5);border-radius:1vmin}
+  #note{position:fixed;left:50%;top:11%;transform:translateX(-50%);display:none;z-index:7;padding:1vmin 2vmin;max-width:90vw;text-align:center;
+    font:bold 2.6vmin monospace;color:#f0e8c8;background:rgba(10,12,8,.85);border-radius:1vmin}
   #rotate{position:fixed;inset:0;background:#0a0f0a;display:none;flex-direction:column;align-items:center;
     justify-content:center;text-align:center;font-size:5vw;z-index:10;color:#b8c890}
 </style>
@@ -40,13 +44,15 @@
 <div id="joy" class="ctl"><div id="knob"></div></div>
 <div id="fire" class="ctl">FIRE</div>
 <button id="watch">&#9654; WATCH REPLAY</button>
+<button id="load">LOAD REPLAY</button><input id="loadFile" type="file" accept=".json,application/json" style="display:none">
+<div id="note"></div>
 <div id="replay">
   <input id="rpBar" type="range" min="0" max="1000" value="0" step="1">
   <div class="row">
     <button data-a="back">-10s</button><button data-a="rew">&#9664;&#9664; REWIND</button><button data-a="play">PAUSE</button>
     <button data-a="ff">FAST &#9654;&#9654;</button><button data-a="fwd">+10s</button>
     <select id="rpSpeed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
-    <span id="rpTime">0:00 / 0:00</span><button data-a="exit">EXIT</button>
+    <span id="rpTime">0:00 / 0:00</span><button data-a="save">SAVE</button><button data-a="exit">EXIT</button>
   </div>
 </div>
 <div id="rotate">Rotate your phone<br>to landscape</div>
@@ -97,6 +103,8 @@ const CONFIG = {
   // grenadier (from wave 5): lobs a grenade that lands near you, sits on a red ring, then goes off
   gren: { health: 160, speed: 3.6, range: 17, holdDist: 9, windup: 0.6, reload: [3.0, 4.2], fuse: 1.3, scatter: 1.6, blast: 3.2, damage: 38, painTime: 0.22 },
   replayRate: 20,           // replay snapshots per second
+  corpseTime: 4,            // seconds a body lies there before it sinks away
+  corpseSink: 0.6,          // seconds it takes to sink into the ground
 };
 const W = CONFIG.W, H = CONFIG.H;
 const glCanvas = document.getElementById('gl'), hud = document.getElementById('hud');
@@ -561,12 +569,16 @@ function buildSpawns() {
 }
 const typeCfg = t => t === 'rusher' ? CONFIG.rusher : t === 'rpg' ? CONFIG.rpg : t === 'gren' ? CONFIG.gren : CONFIG.enemy;
 const typeSheet = t => t === 'rusher' ? M.rusher : t === 'rpg' ? M.rpg : t === 'gren' ? M.gren : M.vc;
+function enemyMesh(V) {
+  const t = TEX[V.file].clone(); t.needsUpdate = true; t.repeat.set(1 / 8, 1 / 9);
+  const g = new THREE.PlaneGeometry(V.w, V.h); g.translate(0, V.h / 2, 0);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(0.95, 0.95, 0.95) }));
+  return { m, t };
+}
 function spawnEnemy(gap, type, depth) {
   if (typeof gap === 'number') gap = { x: gap, z: northEdge(gap), dx: 0, dz: 1 };
   type = type || 'rifle';
-  const V = typeSheet(type), t = TEX[V.file].clone(); t.needsUpdate = true; t.repeat.set(1 / 8, 1 / 9);
-  const g = new THREE.PlaneGeometry(V.w, V.h); g.translate(0, V.h / 2, 0);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(0.95, 0.95, 0.95) }));
+  const V = typeSheet(type), { m, t } = enemyMesh(V);
   const back = rand(5, 6) + (depth || 0) * 1.3, side = rand(-0.3, 0.3);          // a burst files out one behind another
   const x = gap.x - gap.dx * back + gap.dz * side, z = gap.z - gap.dz * back + gap.dx * side;
   m.position.set(x, 0, z); scene.add(m);
@@ -729,17 +741,23 @@ function enemyRow(e) {                     // which row of its sheet a living en
   if (e.type === 'rpg') return e.state === 'shoot' ? R.aim : e.state === 'recover' ? (e.flashT > 0 ? R.fire : R.aim) : e.holding ? R.idle : walk;
   return e.state === 'shoot' ? (e.flashT > 0 ? R.fire : R.aim) : walk;
 }
-function placeEnemySprite(e, x, z, face, row, col) {   // col < 0: pick the rotation that faces the camera
-  e.m.position.set(x, 0, z); e.m.rotation.y = camera.rotation.y;
+function placeEnemySprite(e, x, z, face, row, col, y) {   // col < 0: pick the rotation that faces the camera
+  e.m.position.set(x, y || 0, z); e.m.rotation.y = camera.rotation.y;
   if (col < 0) {
     const g = Math.atan2(camera.position.x - x, camera.position.z - z);
     const k = Math.round((face - g) / (Math.PI / 4)); col = ((k % 8) + 8) % 8;
   }
   e.t.offset.set(col / 8, 1 - (row + 1) / 9);
 }
+// a body: falls, lies there a few seconds, then sinks into the ground and is gone
+function placeCorpse(e, since) {
+  const sink = (since - CONFIG.corpseTime) / CONFIG.corpseSink;
+  e.m.visible = sink < 1;
+  if (e.m.visible) placeEnemySprite(e, e.x, e.z, e.face, e.sheet.deathRow, Math.min(3, (since / 0.11) | 0), sink > 0 ? -sink * 0.55 * e.sheet.h : 0);
+}
 function drawEnemies() {
   for (const e of enemies) {
-    if (e.state === 'dead') placeEnemySprite(e, e.x, e.z, e.face, e.sheet.deathRow, Math.min(3, (e.deadT / 0.11) | 0));
+    if (e.state === 'dead') placeCorpse(e, e.deadT);
     else placeEnemySprite(e, e.x, e.z, e.face, enemyRow(e), -1);
   }
 }
@@ -889,7 +907,87 @@ function stopReplay() {
   for (const e of enemies) e.m.visible = true;
   for (const p of pickups) p.m.visible = p.on;
   game.msgT = 0;
+  if (RP.loaded) {                                    // a replay loaded from a file: clear it away and go back to the title
+    RP.loaded = false; clearScene(); REC.frames = []; REC.booms = [];
+    Object.assign(game, { wave: 0, kills: 0, msg: '' });
+  }
 }
+function clearScene() {
+  for (const e of enemies) scene.remove(e.m);
+  enemies.length = 0;
+  for (const p of pickups) scene.remove(p.m);
+  pickups.length = 0;
+  clearProjectiles();
+}
+
+/* ---- saving a replay to a file, and loading one back ---- */
+const MAP_ID = 'iadrang-v7-lane-6waves';             // bump when the map or the replay format changes
+const noteEl = document.getElementById('note'), loadBtn = document.getElementById('load'), loadFile = document.getElementById('loadFile');
+let noteTimer = 0;
+function note(msg, secs) { noteEl.textContent = msg; noteEl.style.display = 'block'; clearTimeout(noteTimer); noteTimer = setTimeout(() => noteEl.style.display = 'none', (secs || 3) * 1000); }
+function replayJSON() {
+  return JSON.stringify({
+    format: 'ia-drang-replay', version: 1, map: MAP_ID, saved: new Date().toISOString(), result: RP.endState, rate: CONFIG.replayRate,
+    enemies: enemies.map(e => [e.type, +e.x.toFixed(2), +e.z.toFixed(2), +e.face.toFixed(2), +e.born.toFixed(2), +e.died.toFixed(2)]),
+    pickups: pickups.map(p => [p.type, p.x, p.z]),
+    frames: REC.frames, booms: REC.booms,
+  });
+}
+function anchorDownload(filename, data) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const SAVE_MSG = { declined: 'Save cancelled', rate_limited: 'Too many saves - wait a moment', unavailable: 'Saving is not available here' };
+async function saveReplay() {
+  if (RP.saving) return;
+  RP.saving = true;
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const filename = 'iadrang-replay-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+  const data = replayJSON();
+  note('Saving replay...', 30);
+  try {
+    let dl = null;
+    if (window.claude && window.claude.use) { try { dl = await window.claude.use('downloads'); } catch (err) { dl = null; } }
+    if (dl) { await dl.save({ filename, data }); note('Replay saved: ' + filename, 4); }
+    else if (window.parent !== window) {               // inside the version launcher: it does the saving for us
+      const r = await new Promise(res => {
+        const id = Math.random().toString(36).slice(2);
+        const done = v => { removeEventListener('message', on); clearTimeout(to); res(v); };
+        const on = ev => { if (ev.source === window.parent && ev.data && ev.data.type === 'iadrang-save-result' && ev.data.id === id) done(ev.data); };
+        const to = setTimeout(() => done(null), 120000);
+        addEventListener('message', on);
+        window.parent.postMessage({ type: 'iadrang-save-replay', id, filename, data }, '*');
+      });
+      if (r === null || r.code === 'fallback') { anchorDownload(filename, data); note('Replay downloaded: ' + filename, 4); }
+      else if (r.ok) note('Replay saved: ' + filename, 4);
+      else note(SAVE_MSG[r.code] || 'Could not save the replay', 4);
+    } else { anchorDownload(filename, data); note('Replay downloaded: ' + filename, 4); }
+  } catch (err) {
+    note(SAVE_MSG[err && err.code] || 'Could not save the replay', 4);
+  }
+  RP.saving = false;
+}
+function loadReplay(text) {
+  let d;
+  try { d = JSON.parse(text); } catch (err) { note('That file is not a replay', 4); return; }
+  if (!d || d.format !== 'ia-drang-replay' || !Array.isArray(d.frames) || d.frames.length < 3 || !Array.isArray(d.enemies)) { note('That file is not a replay', 4); return; }
+  if (RP.on) stopReplay();
+  RP.saved = { x: player.x, z: player.z, yaw: player.yaw, hp: player.hp, ammo: player.ammo };
+  clearScene();
+  for (const [type, x, z, face, born, died] of d.enemies) {
+    const V = typeSheet(type), { m, t } = enemyMesh(V); m.position.set(x, 0, z); scene.add(m);
+    enemies.push({ id: enemies.length, born, died, m, t, x, z, type, sheet: V, face, state: died >= 0 ? 'dead' : 'advance', deadT: 0, flashT: 0, painT: 0, animT: 0 });
+  }
+  for (const [type, x, z] of d.pickups || []) addPickup(type, x, z);
+  REC.frames = d.frames; REC.booms = d.booms || []; REC.acc = 0;
+  RP.loaded = true; game.state = 'title';
+  startReplay();
+  RP.endState = 'title';
+  note(d.map === MAP_ID ? 'Replay loaded' : 'This replay was saved on a different version of the map (' + d.map + '): it may not look right', d.map === MAP_ID ? 2.5 : 6);
+}
+loadBtn.addEventListener('pointerdown', e => e.stopPropagation());
+loadBtn.addEventListener('click', e => { e.stopPropagation(); loadFile.value = ''; loadFile.click(); });
+loadFile.addEventListener('change', () => { const f = loadFile.files[0]; if (f) f.text().then(loadReplay, () => note('Could not read that file', 4)); });
 function syncReplayButtons() {
   rpEl.querySelector('[data-a=play]').textContent = RP.playing ? 'PAUSE' : 'PLAY';
   rpEl.querySelector('[data-a=rew]').classList.toggle('on', RP.playing && RP.dir < 0);
@@ -903,6 +1001,7 @@ function replayAction(a) {
   else if (a === 'back') RP.t = Math.max(rpStart(), RP.t - 10);
   else if (a === 'fwd') RP.t = Math.min(rpEnd(), RP.t + 10);
   else if (a === 'exit') { stopReplay(); return; }
+  else if (a === 'save') { saveReplay(); return; }
   syncReplayButtons();
 }
 rpEl.addEventListener('pointerdown', e => e.stopPropagation());
@@ -942,7 +1041,7 @@ function updateReplay(dt) {
   }
   for (const e of enemies) {
     if (shown.has(e.id)) continue;
-    if (e.died >= 0 && e.died <= RP.t) { e.m.visible = true; placeEnemySprite(e, e.x, e.z, e.face, e.sheet.deathRow, Math.min(3, ((RP.t - e.died) / 0.11) | 0)); }
+    if (e.died >= 0 && e.died <= RP.t) placeCorpse(e, RP.t - e.died);
     else e.m.visible = false;
   }
   // rockets, grenades and their warning rings
@@ -1038,11 +1137,7 @@ function updatePickups(dt) {
 }
 
 function resetGame() {
-  for (const e of enemies) scene.remove(e.m);
-  enemies.length = 0;
-  for (const p of pickups) scene.remove(p.m);
-  pickups.length = 0;
-  clearProjectiles(); REC.frames = []; REC.booms = []; REC.acc = 0;
+  clearScene(); RP.loaded = false; REC.frames = []; REC.booms = []; REC.acc = 0;
   addPickup('health', 2.2, 22.6); addPickup('health', -3.0, 21.5);
   Object.assign(player, { x: 0, z: 13, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
   Object.assign(game, { t: 0, wave: 0, toSpawn: 0, breakT: 0, kills: 0, msg: '', msgT: 0 });
@@ -1244,6 +1339,7 @@ function frame(now) {
   if (game.state !== 'replay') drawEnemies();
   updateFx(game.state === 'replay' ? dt * RP.speed * (RP.playing ? 1 : 0) : dt);
   if (shakeT > 0 && game.state === 'play') { shakeT -= dt; camera.position.x += (Math.random() - 0.5) * shakeT * 0.6; camera.position.y += (Math.random() - 0.5) * shakeT * 0.4; }
+  loadBtn.style.display = game.state === 'title' || ((game.state === 'dead' || game.state === 'won') && game.t > 0.8) ? 'block' : 'none';
   watchBtn.style.display = (game.state === 'dead' || game.state === 'won') && game.t > 0.8 && REC.frames.length > 2 ? 'block' : 'none';
   for (const f of animated) f(t);
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
@@ -1268,7 +1364,7 @@ async function start() {
   // posed riflemen coming down out of the draw (south is face 0)
   ready = true;
 }
-window.G = { player, camera, scene, CONFIG, enemies, game, resetGame, spawnEnemy, projectiles, REC, RP, startReplay, replayAction, stopReplay, blocked: (x, z) => blocked(x, z), get SPAWNS() { return SPAWNS; }, get ready() { return ready; } };
+window.G = { player, camera, scene, CONFIG, enemies, game, resetGame, spawnEnemy, projectiles, REC, RP, startReplay, replayAction, stopReplay, loadReplay, replayJSON, MAP_ID, blocked: (x, z) => blocked(x, z), get SPAWNS() { return SPAWNS; }, get ready() { return ready; } };
 requestAnimationFrame(frame);
 start().catch(e => { console.error(e); hctx.fillStyle = '#000'; hctx.fillRect(0, 0, W, H); hudText('Art failed to load: ' + e.message, W / 2, H / 2, 11, '#ff6050', 'center'); hudText('Open through a web server', W / 2, H / 2 + 16, 10, '#ccc', 'center'); });
 </script>

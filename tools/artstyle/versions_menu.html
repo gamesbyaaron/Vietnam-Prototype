@@ -61,4 +61,16 @@ back.onclick = () => {
   try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
   frame.src = 'about:blank'; game.hidden = true; back.hidden = true; now.hidden = true; menu.hidden = false;
 };
+// a version page asks us to save its replay: only this page can reach the viewer's download prompt
+addEventListener('message', async ev => {
+  const d = ev.data;
+  if (ev.source !== frame.contentWindow || !d || d.type !== 'iadrang-save-replay' || typeof d.data !== 'string') return;
+  const reply = r => frame.contentWindow && frame.contentWindow.postMessage(Object.assign({ type: 'iadrang-save-result', id: d.id }, r), '*');
+  const name = String(d.filename || 'replay.json').replace(/[^\w.-]/g, '_');
+  let dl = null;
+  try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  if (!dl) { reply({ ok: false, code: window.claude ? 'unavailable' : 'fallback' }); return; }
+  try { await dl.save({ filename: name, data: d.data }); reply({ ok: true }); }
+  catch (e) { reply({ ok: false, code: (e && e.code) || 'error' }); }
+});
 </script>

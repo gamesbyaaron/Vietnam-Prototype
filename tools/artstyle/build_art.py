@@ -452,7 +452,7 @@ def outline(a, col=(0.04, 0.05, 0.03)):
     a[edge] = (*col, 1)
     return a
 
-def soldier(prefix='enemy', out='spr_vc', rows=('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain')):
+def soldier(prefix='enemy', out='spr_vc', rows=('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain'), pajamas=True):
     """Sprite sheet: 8 rotations x the given poses, plus one row of 4 death frames."""
     F = 72                                          # frame px for 1.9 m (crisp, chunky)
     rows = list(rows)
@@ -463,7 +463,7 @@ def soldier(prefix='enemy', out='spr_vc', rows=('idle', 'walk1', 'walk2', 'walk3
         a = to_np(hard_alpha(im, 110))
         rgb = a[..., :3]; lum = rgb.mean(-1, keepdims=True); sat = rgb.max(-1, keepdims=True) - rgb.min(-1, keepdims=True)
         cloth = (lum < 0.32) & (sat < 0.14)                       # dark, dull pixels are the black pajamas
-        rgb[:] = np.where(cloth, lum * np.array([0.62, 0.66, 0.78]) * 0.9, rgb)
+        if pajamas: rgb[:] = np.where(cloth, lum * np.array([0.62, 0.66, 0.78]) * 0.9, rgb)
         a = punch(a, sat=1.25, contrast=1.2, gain=1.05)
         return outline(a)
     for r_, pose in enumerate(rows):
@@ -522,8 +522,8 @@ def main():
     man['sprites'] = S
     man['vc'] = soldier()
     man['rusher'] = soldier('rusher', 'spr_rusher', ('idle', 'run1', 'run2', 'run3', 'run4', 'attack1', 'attack2', 'pain'))   # melee enemy
-    man['rpg'] = soldier('rpg', 'spr_rpg')                                                  # RPG gunner (same rows as the rifleman)
-    man['gren'] = soldier('gren', 'spr_gren', ('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'throw1', 'throw2', 'pain'))   # grenadier
+    man['rpg'] = soldier('rpg', 'spr_rpg', pajamas=False)                                                  # RPG gunner (same rows as the rifleman)
+    man['gren'] = soldier('gren', 'spr_gren', ('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'throw1', 'throw2', 'pain'), pajamas=False)   # grenadier
     man['weapon'] = weapon()
     man.update(sky())
     # one shared palette for everything, used both on the files and by the in-game palette shader

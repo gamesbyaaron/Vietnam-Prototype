@@ -75,8 +75,8 @@ function buildAK() {
 }
 
 /* ======================= VC rifleman ======================= */
-function buildVC() {
-  const cloth = M(0x131316, { map: T.hesFine, roughness: 1 });
+function buildVC(clothColor) {
+  const cloth = M(clothColor || 0x131316, { map: T.hesFine, roughness: 1 });
   const skin = M(0x8a5a36, { roughness: 0.6 });
   const straw = M(0xcab77e, { map: T.bamboo, roughness: 0.85 });
   const web = M(0x7f7552, { map: T.hes }), black = M(0x141414);
@@ -276,7 +276,7 @@ function pithHelmet(V, color) {
   const brim = new TH.Mesh(new TH.CylinderGeometry(0.19, 0.2, 0.02, 18), mat); brim.scale.set(1, 1, 1.15); V.head.add(at(brim, 0, 0.12, 0.0));
 }
 function buildRPGGunner() {
-  const V = buildVC();
+  const V = buildVC(0xb89a68);                         // tan / khaki uniform
   pithHelmet(V, 0x5a6038);
   V.torso.remove(V.rifle); V.rifle.remove(V.flash);
   V.rifle = buildRPG(); V.torso.add(V.rifle);
@@ -310,9 +310,9 @@ async function renderRPGGunner(out) {
 
 /* ======================= grenadier: stick grenades, soft cap, no rifle ======================= */
 function buildGrenadier() {
-  const V = buildVC();
+  const V = buildVC(0x1f8a6a);                         // jade green uniform: cooler than the foliage so it stands out
   V.hatParts.forEach(m => { m.visible = false; });
-  const capM = M(0x56603a, { map: T.hes, roughness: 0.9 });
+  const capM = M(0x2c3a24, { map: T.hes, roughness: 0.9 });
   V.head.add(at(new TH.Mesh(new TH.CylinderGeometry(0.11, 0.12, 0.09, 14), capM), 0, 0.17, 0));
   const peak = new TH.Mesh(new TH.CylinderGeometry(0.16, 0.16, 0.012, 16), capM); V.head.add(at(peak, 0, 0.13, 0.0));
   V.noRifle = true;
