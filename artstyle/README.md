@@ -35,7 +35,7 @@ in `tools/artstyle/build_art.py`.
 
 ## Ia Drang (`iadrang.html`)
 
-A map built from a layout sketch in the same style: LZ X-Ray, November 1965. A 25 x 55 m lane of
+A map built from a layout sketch in the same style: LZ X-Ray, November 1965. An 18 x 75 m lane of
 dry-season grass and red earth, boxed in by scrub-forest tree lines on both sides and the south end.
 The north end is a tree line (enemies will come out of it, through two trail openings) flanked by
 raised rock shoulders and cliffs that take the corners and run a little way down each side, with
@@ -43,8 +43,9 @@ forest and the Chu Pong massif behind. Two more spawns sit in the front corners,
 wall facing each other: the same tree line with two trail openings, flanked by the corner rock and a
 rock shoulder. A UH-1D Huey sits on the LZ at the south end
 with crates beside it; you start just north of it, facing the draw. The lane is forest: about 55 trees spread evenly
-(four big-trunked banyans for cover), at least 2 m between trunks, with a 12 m open landing zone
-around the Huey and clear ground in front of every trail opening.
+(four big-trunked banyans for cover), at least 2 m between trunks, with an open clearing across the
+whole lane around the Huey and the start (about 13 m of open ground ahead of you before the trees)
+and clear ground in front of every trail opening.
 
 **Gameplay:** five waves of 24, 32, 40, 48 and 56 enemies, coming out in bursts that double (1, 2, 4, 8,
 then 8 at a time) with 2 s between bursts; wave 1 starts at a burst of 1, wave 2 at 2, wave 3 at 4,
