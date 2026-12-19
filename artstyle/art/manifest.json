@@ -1553,5 +1553,39 @@
    7,
    8
   ]
- ]
+ ],
+ "rpg": {
+  "file": "spr_rpg.png",
+  "frame": 72,
+  "rows": {
+   "idle": 0,
+   "walk1": 1,
+   "walk2": 2,
+   "walk3": 3,
+   "walk4": 4,
+   "aim": 5,
+   "fire": 6,
+   "pain": 7
+  },
+  "deathRow": 8,
+  "w": 1.9,
+  "h": 1.9
+ },
+ "gren": {
+  "file": "spr_gren.png",
+  "frame": 72,
+  "rows": {
+   "idle": 0,
+   "walk1": 1,
+   "walk2": 2,
+   "walk3": 3,
+   "walk4": 4,
+   "throw1": 5,
+   "throw2": 6,
+   "pain": 7
+  },
+  "deathRow": 8,
+  "w": 1.9,
+  "h": 1.9
+ }
 }

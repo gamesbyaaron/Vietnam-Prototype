@@ -252,6 +252,100 @@ async function renderRusher(out) {
   }
 }
 
+
+/* ======================= RPG gunner: B40 / RPG-2 launcher, NVA pith helmet ======================= */
+function buildRPG() {
+  const g = new TH.Group();
+  const tube = M(0x3a3e30, { metalness: 0.4, roughness: 0.6 }), wood = M(0x7a4a24, { roughness: 0.6, map: T.wood });
+  const head = M(0x4a5236, { roughness: 0.7 });
+  g.add(at(zcyl(0.038, 0.038, 0.95, tube), 0, 0, 0.02));                     // launch tube
+  g.add(at(zcyl(0.046, 0.046, 0.3, wood), 0, 0, -0.02));                     // wooden heat guard
+  g.add(at(zcyl(0.05, 0.03, 0.08, tube), 0, 0, -0.48));                      // flared back end
+  g.add(at(zcyl(0.075, 0.04, 0.16, head), 0, 0, 0.58));                      // warhead
+  g.add(at(new TH.Mesh(new TH.ConeGeometry(0.075, 0.16, 10).rotateX(Math.PI / 2), head), 0, 0, 0.74));
+  g.add(at(box(0.03, 0.1, 0.035, wood), 0, -0.08, -0.12, -0.3, 0, 0));     // pistol grip
+  g.add(at(box(0.012, 0.05, 0.012, tube), 0, 0.06, 0.2));                    // sight
+  g.userData = { grip: new TH.Vector3(0, -0.12, -0.13), fore: new TH.Vector3(0, -0.04, 0.2), muzzle: new TH.Vector3(0, 0, 0.82), butt: new TH.Vector3(0, 0, -0.5) };
+  return g;
+}
+function pithHelmet(V, color) {
+  V.hatParts.forEach(m => { m.visible = false; });
+  const mat = M(color, { map: T.hes, roughness: 0.8 });
+  const dome = new TH.Mesh(new TH.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat); dome.scale.set(1, 0.85, 1.1);
+  V.head.add(at(dome, 0, 0.12, 0.0));
+  const brim = new TH.Mesh(new TH.CylinderGeometry(0.19, 0.2, 0.02, 18), mat); brim.scale.set(1, 1, 1.15); V.head.add(at(brim, 0, 0.12, 0.0));
+}
+function buildRPGGunner() {
+  const V = buildVC();
+  pithHelmet(V, 0x5a6038);
+  V.torso.remove(V.rifle); V.rifle.remove(V.flash);
+  V.rifle = buildRPG(); V.torso.add(V.rifle);
+  V.dropped.parent && V.dropped.parent.remove(V.dropped);
+  V.dropped = buildRPG(); V.dropped.rotation.set(0, 0.9, Math.PI / 2); V.dropped.position.set(-0.05, 0.03, 0.3); V.dropped.visible = false;
+  V.flash.position.copy(V.rifle.userData.muzzle).add(new TH.Vector3(0, 0, 0.1)); V.flash.scale.setScalar(1.6); V.rifle.add(V.flash);
+  return V;
+}
+const RPG_CARRY = { p: [-0.05, 0.12, 0.2], r: [0.55, 0.7, 0.15] };
+const RPG_SHOULDER = { p: [-0.16, 0.48, 0.18], r: [0.0, 0.0, 0] };
+const GPOSES_RPG = {
+  idle: { lean: 0.04, rifle: RPG_CARRY },
+  walk1: { ...POSES.walk1, rifle: RPG_CARRY }, walk2: { ...POSES.walk2, rifle: RPG_CARRY },
+  walk3: { ...POSES.walk3, rifle: RPG_CARRY }, walk4: { ...POSES.walk4, rifle: RPG_CARRY },
+  aim: { lean: 0.1, twist: 0.1, head: 0.1, headY: -0.1, pelvisY: -0.06, legs: [-0.35, 0.45, 0.35, 0.25], rifle: RPG_SHOULDER },
+  fire: { lean: 0.02, twist: 0.1, head: 0.06, headY: -0.1, pelvisY: -0.06, legs: [-0.35, 0.45, 0.35, 0.25], rifle: { p: [-0.16, 0.5, 0.13], r: [-0.06, 0, 0] }, flash: true },
+  pain: POSES.pain,
+};
+async function renderRPGGunner(out) {
+  const scene = new TH.Scene(); lights(scene);
+  const V = buildRPGGunner(); scene.add(V.root);
+  const cam = orthoCam(1.9, 1.9, 0, 0);
+  for (const name of Object.keys(GPOSES_RPG)) for (let k = 0; k < 8; k++) {
+    applyPose(V, GPOSES_RPG[name]); V.root.rotation.y = k * Math.PI / 4; V.root.updateMatrixWorld(true);
+    out.push({ name: `rpg_${name}_${k}`, url: snap(scene, cam, 512, 512) });
+  }
+  for (const name of ['death1', 'death2', 'death3', 'death4']) {
+    applyPose(V, POSES[name]); V.root.rotation.y = 0.35; out.push({ name: `rpg_${name}`, url: snap(scene, cam, 512, 512) });
+  }
+}
+
+/* ======================= grenadier: stick grenades, soft cap, no rifle ======================= */
+function buildGrenadier() {
+  const V = buildVC();
+  V.hatParts.forEach(m => { m.visible = false; });
+  const capM = M(0x56603a, { map: T.hes, roughness: 0.9 });
+  V.head.add(at(new TH.Mesh(new TH.CylinderGeometry(0.11, 0.12, 0.09, 14), capM), 0, 0.17, 0));
+  const peak = new TH.Mesh(new TH.CylinderGeometry(0.16, 0.16, 0.012, 16), capM); V.head.add(at(peak, 0, 0.13, 0.0));
+  V.noRifle = true;
+  const wood = M(0x8a5a2a, { map: T.wood }), iron = M(0x3c4232, { metalness: 0.4, roughness: 0.6 });
+  const stick = () => { const g = new TH.Group(); g.add(at(cyl(0.018, 0.018, 0.24, wood), 0, -0.12, 0)); g.add(at(cyl(0.04, 0.04, 0.1, iron), 0, -0.27, 0)); return g; };
+  const nade = stick(); nade.position.set(0, -0.28, 0.02); nade.rotation.set(-1.3, 0, 0); V.armR.el.add(nade); V.machete = nade;
+  for (const x of [-0.11, -0.04, 0.04, 0.11]) { const s = stick(); s.scale.setScalar(0.62); s.position.set(x, 0.34, 0.15); s.rotation.set(0, 0, 0.1); V.torso.add(s); }   // grenades in the chest rig
+  return V;
+}
+const NADE = { p: [0, 0, 0], r: [0, 0, 0] };
+const GPOSES_GREN = {
+  idle: { lean: 0.06, legs: [-0.1, 0.15, 0.1, 0.1], rifle: NADE, arms: [[-0.5, 0, -0.15, -0.9], [-0.1, 0, 0.2, -0.4]] },
+  walk1: { ...POSES.walk1, rifle: NADE, arms: [[0.35, 0, -0.12, -0.8], [-0.45, 0, 0.12, -0.5]] },
+  walk2: { ...POSES.walk2, rifle: NADE, arms: [[0.0, 0, -0.12, -0.8], [-0.1, 0, 0.12, -0.5]] },
+  walk3: { ...POSES.walk3, rifle: NADE, arms: [[-0.45, 0, -0.12, -0.8], [0.35, 0, 0.12, -0.5]] },
+  walk4: { ...POSES.walk4, rifle: NADE, arms: [[-0.1, 0, -0.12, -0.8], [0.0, 0, 0.12, -0.5]] },
+  throw1: { lean: -0.18, twist: -0.45, legs: [-0.45, 0.3, 0.4, 0.3], rifle: NADE, arms: [[-2.6, 0, -0.35, -1.2], [-1.4, 0, 0.25, -0.15]] },   // wind-up
+  throw2: { lean: 0.38, twist: 0.4, pelvisY: -0.05, head: 0.15, legs: [-0.6, 0.45, 0.45, 0.35], rifle: NADE, arms: [[-1.9, 0, 0.05, -0.1], [0.3, 0, 0.3, -0.7]] }, // release
+  pain: { ...RPOSES.pain },
+};
+async function renderGrenadier(out) {
+  const scene = new TH.Scene(); lights(scene);
+  const V = buildGrenadier(); scene.add(V.root);
+  const cam = orthoCam(1.9, 1.9, 0, 0);
+  for (const name of Object.keys(GPOSES_GREN)) for (let k = 0; k < 8; k++) {
+    applyPose(V, GPOSES_GREN[name]); V.root.rotation.y = k * Math.PI / 4; V.root.updateMatrixWorld(true);
+    out.push({ name: `gren_${name}_${k}`, url: snap(scene, cam, 512, 512) });
+  }
+  for (const name of ['death1', 'death2', 'death3', 'death4']) {
+    applyPose(V, POSES[name]); V.root.rotation.y = 0.35; out.push({ name: `gren_${name}`, url: snap(scene, cam, 512, 512) });
+  }
+}
+
 /* ======================= render helpers ======================= */
 function snap(scene, cam, w, h) {
   renderer.setSize(w, h, false); renderer.setPixelRatio(1);
@@ -410,8 +504,11 @@ async function renderProps(out) {
 window.renderAll = async function () {
   await loadTextures();
   const out = [];
+  if (window.ONLY_NEW) { await renderRPGGunner(out); await renderGrenadier(out); return out; }   // just the newest sheets
   await renderEnemy(out);
   await renderRusher(out);
+  await renderRPGGunner(out);
+  await renderGrenadier(out);
   await renderWeapon(out);
   await renderProps(out);
   return out;

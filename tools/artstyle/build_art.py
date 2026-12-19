@@ -522,6 +522,8 @@ def main():
     man['sprites'] = S
     man['vc'] = soldier()
     man['rusher'] = soldier('rusher', 'spr_rusher', ('idle', 'run1', 'run2', 'run3', 'run4', 'attack1', 'attack2', 'pain'))   # melee enemy
+    man['rpg'] = soldier('rpg', 'spr_rpg')                                                  # RPG gunner (same rows as the rifleman)
+    man['gren'] = soldier('gren', 'spr_gren', ('idle', 'walk1', 'walk2', 'walk3', 'walk4', 'throw1', 'throw2', 'pain'))   # grenadier
     man['weapon'] = weapon()
     man.update(sky())
     # one shared palette for everything, used both on the files and by the in-game palette shader

@@ -23,6 +23,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/p
   const page = await browser.newPage();
   page.on('pageerror', e => console.error('page error:', e.message));
   page.on('console', m => { if (m.type() === 'error') console.error('console:', m.text()); });
+  if (process.argv.includes('--new')) await page.addInitScript(() => { window.ONLY_NEW = true; });   // only the newest sheets
   await page.goto(`http://localhost:${port}/models.html`);
   await page.waitForFunction('window.studioReady === true');
   const frames = await page.evaluate(() => window.renderAll());
