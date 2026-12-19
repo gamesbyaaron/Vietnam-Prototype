@@ -436,33 +436,38 @@ function buildLZ() {
   // the Huey on the LZ, nose to the north
   buildHuey(L.heli[0], L.heli[1]);
   // elephant grass in clumps, thicker towards the edges; short grass scattered everywhere
-  const keepClear = (x, z) => Math.hypot(x - L.heli[0], z - L.heli[1] - 2) < 8 || Math.hypot(x - L.start[0], z - L.start[1]) < 2.5 || Math.abs(x - pathX(z)) < 1.4
+  const keepClear = (x, z) => Math.hypot(x - L.heli[0], z - L.heli[1] - 2) < L.lzRadius - 1 || Math.hypot(x - L.start[0], z - L.start[1]) < 2.5
     || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3));   // keep the trail openings clear
-  // groves of trees in the lane: 22 trees in 7 groves, open glades between them, at least 3.5 m
-  // between any two trunks; a big-trunked banyan in three of them for real cover. The landing
-  // zone, the start, the path up the middle and the ground in front of every opening stay clear.
-  const TRUNK_GAP = 3.5, laneTrees = [];
+  // the forest in the lane: about 55 trees spread evenly (best-candidate sampling), at least 2 m
+  // between any two trunks, four big-trunked banyans for cover. The open ground around the Huey,
+  // the start and the ground in front of every trail opening stay clear.
+  const TRUNK_GAP = 2.0, TREE_COUNT = 55, laneTrees = [];
   const openingClear = (x, z) => SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - (g.x + g.dx * 3), z - (g.z + g.dz * 3)) < 3.8));
   const treeOk = (x, z, r) => pastEdge(x, z) < -1.2 && heightAt(x, z) < 0.05
-    && Math.hypot(x - L.heli[0], z - L.heli[1]) > 9 + r && Math.hypot(x - L.start[0], z - L.start[1]) > 3
-    && Math.abs(x - pathX(z)) > 1.8 + r && !openingClear(x, z)
+    && Math.hypot(x - L.heli[0], z - L.heli[1]) > L.lzRadius + r && Math.hypot(x - L.start[0], z - L.start[1]) > 3
+    && !openingClear(x, z)
     && laneTrees.every(t => Math.hypot(x - t[0], z - t[1]) >= r + t[2] + TRUNK_GAP);
-  for (const [gx, gz, n, big] of L.groves) {
-    for (let i = 0, tries = 0; i < n && tries < 3000; tries++) {
-      const banyan = big && i === 0, r = banyan ? 0.6 : 0.3;
-      const spread = 2.2 + Math.min(3, tries / 400);       // a crowded grove spreads out a little
-      const a = rnd() * Math.PI * 2, d = (i === 0 && tries < 200 ? 0 : 2.2) + rnd() * spread;
-      const x = gx + Math.cos(a) * d, z = gz + Math.sin(a) * d;
-      if (!treeOk(x, z, r)) continue;
-      laneTrees.push([x, z, r]); i++;
-      if (banyan) addSprite('banyan', x, z, { scale: 0.72 + rnd() * 0.12, tint: 0.92 });
-      else addSprite('tree' + ((rnd() * 2) | 0), x, z, { scale: 0.85 + rnd() * 0.3, tint: 0.9 });
-      blobShadow(x, z, banyan ? 3.6 : 2.2, 0.38); colliders.circles.push([x, z, r]);
-      for (let k = 0; k < 3; k++) {                       // undergrowth at the foot (looks only, doesn't block)
-        const ba = rnd() * Math.PI * 2, bd = r + 0.6 + rnd() * 1.3;
-        addSprite(rnd() < 0.45 ? bushK() : rnd() < 0.5 ? grassK() : 'fern' + ((rnd() * 2) | 0), x + Math.cos(ba) * bd, z + Math.sin(ba) * bd, { scale: 0.55 + rnd() * 0.3 });
-      }
+  const nearest = (x, z) => laneTrees.reduce((m, t) => Math.min(m, Math.hypot(x - t[0], z - t[1]) - t[2]), 99);
+  const plant = (x, z, banyan) => {
+    const r = banyan ? 0.6 : 0.3;
+    laneTrees.push([x, z, r]);
+    if (banyan) addSprite('banyan', x, z, { scale: 0.7 + rnd() * 0.12, tint: 0.92 });
+    else addSprite('tree' + ((rnd() * 2) | 0), x, z, { scale: 0.85 + rnd() * 0.3, tint: 0.88 + rnd() * 0.06 });
+    blobShadow(x, z, banyan ? 3.4 : 2.0, 0.36); colliders.circles.push([x, z, r]);
+    for (let k = 0; k < 2; k++) {                       // undergrowth at the foot (looks only, doesn't block)
+      const ba = rnd() * Math.PI * 2, bd = r + 0.6 + rnd() * 1.0;
+      addSprite(rnd() < 0.45 ? bushK() : rnd() < 0.5 ? grassK() : 'fern' + ((rnd() * 2) | 0), x + Math.cos(ba) * bd, z + Math.sin(ba) * bd, { scale: 0.5 + rnd() * 0.3 });
     }
+  };
+  for (const [x, z] of [[-6.5, -13], [6, -4], [-5.5, 3.5], [4.5, -16.5]]) if (treeOk(x, z, 0.6)) plant(x, z, true);   // the big ones
+  for (let n = 0; laneTrees.length < TREE_COUNT && n < TREE_COUNT * 3; n++) {
+    let best = null, bd = -1;                          // best of 40 random candidates: the one farthest from every tree
+    for (let c = 0; c < 40; c++) {
+      const x = -12 + rnd() * 24, z = -26 + rnd() * 50;
+      if (!treeOk(x, z, 0.3)) continue;
+      const d = nearest(x, z); if (d > bd) { bd = d; best = [x, z]; }
+    }
+    if (best) plant(best[0], best[1], false);
   }
   window.__laneTrees = laneTrees;
   // elephant grass: a band along both tree lines, plus a few deliberate patches out in the lane
@@ -488,14 +493,6 @@ function buildLZ() {
   for (const [x, y, z, r] of [[3.4, 0, 24.5, 0.2], [3.5, 0, 25.6, -0.1], [3.45, 0.9, 25.0, 0.4]]) worldBox(0.9, 0.9, 0.9, 'tex_crate.png', x, y, z, 0.9, r);
   colliders.boxes.push([2.8, 23.9, 4.1, 26.2]);
   addSprite('ammo', 2.8, 23.2, { tint: 1.0 });
-}
-function pathX(z) {                        // x of the trampled path at a given z (from the art manifest)
-  const P = M.iadrang.layout.path;
-  for (let i = 0; i < P.length - 1; i++) {
-    const [ax, az] = P[i], [bx, bz] = P[i + 1];
-    if ((z <= az && z >= bz) || (z >= az && z <= bz)) return ax + (bx - ax) * ((z - az) / ((bz - az) || 1));
-  }
-  return 999;
 }
 
 /* ---- enemies: 8-direction sprites; they spawn behind the north tree line, come out through
