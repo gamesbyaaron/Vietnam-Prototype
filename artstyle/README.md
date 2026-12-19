@@ -42,8 +42,9 @@ raised rock shoulders and cliffs that take the corners and run a little way down
 forest and the Chu Pong massif behind. Two more spawns sit in the front corners, one on each side
 wall facing each other: the same tree line with two trail openings, flanked by the corner rock and a
 rock shoulder. A UH-1D Huey sits on the LZ at the south end
-with crates beside it; you start just north of it, facing the draw. Termite mounds, scrub trees and
-elephant grass give cover in the lane.
+with crates beside it; you start just north of it, facing the draw. Twenty-two trees in seven groves (three big-trunked
+banyans for real cover) and elephant grass break up the lane, with open glades and a clear path up
+the middle (at least 3.5 m between trunks).
 
 **Gameplay:** five waves of 24, 32, 40, 48 and 56 enemies, coming out in bursts that double (1, 2, 4, 8,
 then 8 at a time) with 2 s between bursts; wave 1 starts at a burst of 1, wave 2 at 2, wave 3 at 4,
@@ -54,11 +55,11 @@ riflemen 2:1 in wave 1, then 1:1, 1:2, 1:3 and 1:4 (`CONFIG.waves`, `CONFIG.mele
 out through the two trail openings, fan out down the lane and alternate between advancing and
 stopping to shoot. Your M16 fires on its own whenever the reticle is over an enemy you can see
 (the reticle turns red); Fire/Space/click still fire manually. Riflemen take 4 hits and rushers 3 (190 / 140 health vs 50 per shot); riflemen hit for 3-7
-and miss more at range. Mounds, trees, rock and the Huey block shots both ways. Walk to the crates
+and miss more at range. Trees, rock and the Huey block shots both ways. Walk to the crates
 by the Huey to refill ammo; medkits by the Huey and dropped by 30% of kills. Hold all five waves
 to win. Machete rushers (bare-headed, red headband) are in every wave (16, 16, 13, 12, 11): they sprint
-straight at you at 9.2 m/s, a little faster than you run (8.5), and swing for 12-18 when in reach,
-so you have to turn and shoot rather than outrun them. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
+straight at you at 7.8 m/s, a little slower than you run (8.5; riflemen walk at 3.8), and swing for 12-18 when in reach,
+so you can back away while turning to shoot. Tuning (waves, damage, accuracy, auto-fire on/off) is in `CONFIG` at the top of the page.
 
 Open `/artstyle/iadrang.html`. Layout lives in `heightAt()`/the edge functions and `buildLZ()`;
 the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`ground_iadrang`, `egrass`).

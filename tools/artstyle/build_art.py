@@ -30,7 +30,10 @@ POOL = (4.0, -14.5, 3.2)                          # x, z, radius
 BANYAN = (-3.0, -5.0)
 # Ia Drang (LZ X-Ray) map: a 25 x 55 m lane, the enemy spawn draw to the north, Huey at the south end
 IADRANG = {'lane': [-12.5, 12.5, -27.5, 27.5], 'spawn': [-12.5, 12.5, -38.0, -27.5], 'heli': [0.0, 21.0], 'start': [0.0, 13.0],
-           'path': [(0.0, 17.0), (1.5, 8.0), (-1.5, -2.0), (1.0, -12.0), (-0.5, -22.0), (0.5, -34.0)]}
+           'path': [(0.0, 17.0), (1.5, 8.0), (-1.5, -2.0), (1.0, -12.0), (-0.5, -22.0), (0.5, -34.0)],
+           # groves of trees in the lane: x, z, number of trees, whether one of them is a big-trunked banyan (cover)
+           'groves': [(-7.0, -14.0, 3, 0), (6.5, -11.0, 3, 1), (-6.5, -2.0, 3, 1), (7.0, 2.0, 3, 0),
+                      (-7.5, 8.0, 3, 0), (7.5, 9.5, 3, 1), (4.5, -20.5, 4, 0)]}
 
 # ---------------------------------------------------------------- colour helpers
 def to_np(im): return np.asarray(im.convert('RGBA')).astype(np.float32) / 255
@@ -178,6 +181,8 @@ def ground_iadrang():
     m = mask(sp * 0.75); out[m] = lat[m] * 0.8
     edge = np.clip(np.maximum(np.abs(X) - 10.5, Z - 25.5) / 2.5, 0, 1)                  # leaf litter under the tree lines
     m = mask(edge); out[m] = litter[m] * 0.9
+    for gx, gz, _, _ in IADRANG['groves']:                                             # forest floor under each grove
+        m = mask(np.clip((4.8 - np.hypot(X - gx, Z - gz)) / 2.2, 0, 1)); out[m] = litter[m] * 0.88
     a = np.ones((Hd, Wd, 4), np.float32); a[..., :3] = np.clip(out, 0, 1)
     save(a, 'ground_iadrang')
     return {'file': 'ground_iadrang.png', 'x0': X0, 'x1': X1, 'z0': Z0, 'z1': Z1}
