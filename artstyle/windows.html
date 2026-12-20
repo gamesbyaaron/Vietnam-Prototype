@@ -254,7 +254,7 @@ function boxHalfX(x, z) { return BOX.hx + wob(z, x < 0 ? 41 : 43, 2.0); }
 function boxHalfZ(x, z) { return BOX.hz + (z < 0 ? wob(x, 47, 2.0) : wob(x, 45, 1.0)); }
 function pastBox(x, z) { return Math.max(Math.abs(x) - boxHalfX(x, z), Math.abs(z) - boxHalfZ(x, z)); }
 // the windows: a gap in the wall (WIN_W0 each side of centre), the approach widening to WIN_W1 at WIN_L out
-const WIN_L = 32, WIN_W0 = 3.4, WIN_W1 = 13;
+const WIN_L = 32, WIN_W0 = 2.1, WIN_W1 = 13;
 const WINDOWS = [
   { name: 'north', ax: 0, az: -1, along: 0, seed: 50 },
   { name: 'west', ax: -1, az: 0, along: -3, seed: 60 },
@@ -266,7 +266,7 @@ for (const w of WINDOWS) {
   else { w.cz = w.along; w.cx = w.ax * boxHalfX(w.ax, w.along); }
 }
 function winLocal(w, x, z) { const ox = x - w.cx, oz = z - w.cz; return [ox * w.ax + oz * w.az, ox * w.px + oz * w.pz]; }   // [out from the gap, across]
-function winHalf(w, t, s) { return WIN_W0 + (WIN_W1 - WIN_W0) * Math.min(1, Math.max(0, t / WIN_L)) + smooth(3, 8, t) * wob(t, w.seed + (s > 0 ? 1 : 0), 2.4); }
+function winHalf(w, t, s) { return WIN_W0 + (WIN_W1 - WIN_W0) * Math.pow(Math.min(1, Math.max(0, t / WIN_L)), 0.75) + smooth(3, 8, t) * wob(t, w.seed + (s > 0 ? 1 : 0), 2.4); }
 function winEnd(w, s) { return WIN_L + wob(s, w.seed + 2, 2.0); }
 function pastWin(w, x, z) { const [t, s] = winLocal(w, x, z); return Math.max(Math.abs(s) - winHalf(w, t, s), t - winEnd(w, s), -t - 2); }
 function pastEdge(x, z) { let d = pastBox(x, z); for (const w of WINDOWS) d = Math.min(d, pastWin(w, x, z)); return d; }
@@ -542,7 +542,7 @@ function buildLZ() {
     if (rnd() < 0.6) put(tree(), x + tx * j() + nx * (9.5 + rnd() * 2), z + tz * j() + nz * (9.5 + rnd() * 2), { scale: 1.2 + rnd() * 0.4, tint: 0.42 });
   }
   // walk the edge of the playable ground: tree line, trail opening or rock, depending on where it is
-  const keepClear = (x, z) => Math.hypot(x - HUEY.x, z - HUEY.z) < 7.5 || Math.hypot(x - RESUPPLY.x, z - RESUPPLY.z) < 2.5 || Math.hypot(x, z - 1.5) < 2.5
+  const keepClear = (x, z) => Math.hypot(x - HUEY.x, z - HUEY.z) < 7.5 || Math.hypot(x - RESUPPLY.x, z - RESUPPLY.z) < 2.5 || Math.hypot(x, z + 1.0) < 2.5
     || WINDOWS.some(w => Math.hypot(x - w.cx, z - w.cz) < 4) || SPAWNS.some(s => s.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3));
   const step = 1.5;
   for (let gz = -54; gz <= 22; gz += step) for (let gx = -54; gx <= 54; gx += step) {
@@ -572,6 +572,13 @@ function buildLZ() {
     const len = WIN_W0 * 2 + 1.2, ry = w.az ? 0 : Math.PI / 2;
     worldBox(len, 0.3, 0.8, 'tex_sandbag.png', w.cx, 0, w.cz, 1.2, ry);
     worldBox(len - 0.2, 0.28, 0.65, 'tex_sandbag.png', w.cx, 0.3, w.cz, 1.2, ry);
+  }
+  // brush crowding the sides of each window, inside and out, so it reads as a narrow way through
+  for (const w of WINDOWS) for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
+    const t = -2.5 + rnd() * 9, s = side * (WIN_W0 - 0.5 + rnd() * 1.8 + Math.max(0, t) * 0.12);
+    const x = w.cx + w.ax * t + w.px * s, z = w.cz + w.az * t + w.pz * s;
+    if (Math.abs(t) < 0.7 || pastEdge(x, z) > 1.5) continue;           // not on the sill itself
+    addSprite(i % 3 === 0 ? bushK() : i % 3 === 1 ? grassK() : (rnd() < 0.5 ? 'fern' + ((rnd() * 2) | 0) : grassK()), x, z, { scale: 0.6 + rnd() * 0.35, tint: 0.9 });
   }
   // the Huey, side-on along the back of the clearing, and the crates off-loaded beside it
   buildHuey(HUEY.x, HUEY.z, HUEY.ry);
@@ -1229,7 +1236,7 @@ function updatePickups(dt) {
 function resetGame() {
   clearScene(); RP.loaded = false; REC.frames = []; REC.booms = []; REC.acc = 0;
   addPickup('health', -6.0, 3.2); addPickup('health', 6.2, 3.0);
-  Object.assign(player, { x: 0, z: 1.5, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
+  Object.assign(player, { x: 0, z: -1.0, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
   Object.assign(game, { t: 0, wave: 0, toSpawn: 0, breakT: 0, kills: 0, msg: '', msgT: 0 });
   resupplyT = 0; startWave(1); game.state = 'play';
 }
@@ -1298,7 +1305,7 @@ addEventListener('blur', () => { input.keys = {}; input.fire = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 
 /* ====================== player ====================== */
-const player = { x: 0, z: 1.5, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 120, hp: 100, hurtFx: 0, pickupFx: 0, target: null };
+const player = { x: 0, z: -1.0, yaw: 0, bob: 0, moving: 0, flash: 0, recoil: 0, cd: 0, ammo: 120, hp: 100, hurtFx: 0, pickupFx: 0, target: null };
 function blocked(x, z) {
   const r = 0.35;
   if (pastBox(x, z) > 0.15 - r) return true;                 // the walls, and the sandbag sills across the windows
