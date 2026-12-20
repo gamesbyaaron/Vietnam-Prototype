@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build the Ia Drang version launcher: a menu page plus every saved version of the map, each run
-from its own commit's code and art, so it plays exactly as it did.
+"""Build the Ia Drang version launcher: a menu page plus every saved version of each map, each run
+from its own commit's code and art, so it plays exactly as it did. The menu opens on a choice of map
+(the lane, the windows), each with its own list of versions.
 
   python3 tools/artstyle/build_versions.py OUT_DIR
 
 OUT_DIR/index.html          the menu (versions_menu.html)
-OUT_DIR/vN/index.html       version N, patched to load shared assets, optional '#noenemies'
+OUT_DIR/vN/index.html       lane version N (windows map: OUT_DIR/wN/), patched to load shared assets, optional '#noenemies'
 OUT_DIR/vN/manifest.json    that version's art manifest
 OUT_DIR/assets/<hash>.png   every art file, stored once even when versions share it
 OUT_DIR/vendor/three.min.js"""
@@ -34,6 +35,13 @@ VERSIONS = [  # (commit, title, has gameplay)
     ('3688461', 'Bodies sink away, tan RPG gunners, green grenadiers, save/load replays', True),
     ('d237ed1', 'RPG gunners and grenadiers sidestep after each attack', True),
 ]
+WINDOWS_VERSIONS = [  # the windows map (artstyle/windows.html): (commit, title, has gameplay)
+    ('4392e1f', 'Square clearing with three windows onto wide approaches', True),
+]
+MAPS = [  # (id, menu name, blurb, source file, folder prefix, versions)
+    ('lane', 'The Lane', 'A long lane through the scrub forest: they come from the tree line ahead and the corners on both flanks.', 'artstyle/iadrang.html', 'v', VERSIONS),
+    ('windows', 'Windows', 'A square clearing walled in by forest and cliffs: they come across open ground to three gaps in the walls.', 'artstyle/windows.html', 'w', WINDOWS_VERSIONS),
+]
 
 def git(*a): return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True).stdout
 
@@ -58,27 +66,30 @@ def main():
     out = sys.argv[1]
     os.makedirs(os.path.join(out, 'assets'), exist_ok=True); os.makedirs(os.path.join(out, 'vendor'), exist_ok=True)
     open(os.path.join(out, 'vendor', 'three.min.js'), 'wb').write(git('show', 'HEAD:artstyle/vendor/three.min.js'))
-    menu = []
-    for n, (commit, title, play) in enumerate(VERSIONS, 1):
-        tar = tarfile.open(fileobj=io.BytesIO(git('archive', commit, 'artstyle/art')))
-        art_map, manifest = {}, None
-        for m in tar.getmembers():
-            if not m.isfile(): continue
-            name, data = os.path.basename(m.name), tar.extractfile(m).read()
-            if name == 'manifest.json': manifest = data; continue
-            h = hashlib.sha1(data).hexdigest()[:12] + os.path.splitext(name)[1]
-            p = os.path.join(out, 'assets', h)
-            if not os.path.exists(p): open(p, 'wb').write(data)
-            art_map[name] = h
-        d = os.path.join(out, f'v{n}'); os.makedirs(d, exist_ok=True)
-        open(os.path.join(d, 'manifest.json'), 'wb').write(manifest)
-        html = git('show', f'{commit}:artstyle/iadrang.html').decode()
-        open(os.path.join(d, 'index.html'), 'w').write(patch(html, art_map))
-        menu.append({'n': n, 'title': title, 'play': play, 'commit': commit})
+    maps, total = [], 0
+    for map_id, map_name, blurb, src, prefix, versions in MAPS:
+      menu = []
+      for n, (commit, title, play) in enumerate(versions, 1):
+          tar = tarfile.open(fileobj=io.BytesIO(git('archive', commit, 'artstyle/art')))
+          art_map, manifest = {}, None
+          for m in tar.getmembers():
+              if not m.isfile(): continue
+              name, data = os.path.basename(m.name), tar.extractfile(m).read()
+              if name == 'manifest.json': manifest = data; continue
+              h = hashlib.sha1(data).hexdigest()[:12] + os.path.splitext(name)[1]
+              p = os.path.join(out, 'assets', h)
+              if not os.path.exists(p): open(p, 'wb').write(data)
+              art_map[name] = h
+          d = os.path.join(out, f'{prefix}{n}'); os.makedirs(d, exist_ok=True)
+          open(os.path.join(d, 'manifest.json'), 'wb').write(manifest)
+          html = git('show', f'{commit}:{src}').decode()
+          open(os.path.join(d, 'index.html'), 'w').write(patch(html, art_map))
+          menu.append({'n': n, 'dir': f'{prefix}{n}', 'title': title, 'play': play, 'commit': commit})
+      maps.append({'id': map_id, 'name': map_name, 'blurb': blurb, 'versions': menu}); total += len(menu)
     page = open(os.path.join(ROOT, 'tools', 'artstyle', 'versions_menu.html')).read()
-    open(os.path.join(out, 'index.html'), 'w').write(page.replace('/*VERSIONS*/[]', json.dumps(menu)))
+    open(os.path.join(out, 'index.html'), 'w').write(page.replace('/*MAPS*/[]', json.dumps(maps)))
     n_assets = len(os.listdir(os.path.join(out, 'assets')))
-    print(f'{len(VERSIONS)} versions, {n_assets} unique art files -> {out}')
+    print(f'{total} versions in {len(MAPS)} maps, {n_assets} unique art files -> {out}')
 
 if __name__ == '__main__':
     main()

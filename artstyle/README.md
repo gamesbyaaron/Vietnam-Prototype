@@ -67,4 +67,9 @@ the baked ground and elephant grass come from `tools/artstyle/build_art.py` (`gr
 
 ## Version launcher
 
-`python3 tools/artstyle/build_versions.py <out_dir>` builds a start menu with every Ia Drang version (v1–v20) taken from git history. Each version can be played with enemies, or without them (`#noenemies`). Versions 1–2 had no gameplay, so they only offer "Walk around".
+`python3 tools/artstyle/build_versions.py <out_dir>` builds a start menu taken from git history. It opens on a choice of map, each with its own list of versions:
+
+- **The Lane** (`artstyle/iadrang.html`, v1–v20)
+- **Windows** (`artstyle/windows.html`, v1): a square clearing walled in by forest and cliffs, with three gaps ("windows") looking down wide open approaches to the spawns. Same gameplay as the lane; you can't leave the clearing, the enemies come in. Its ground is painted at load time rather than baked.
+
+Each version can be played with enemies, or without them (`#noenemies`). Lane versions 1–2 had no gameplay, so they only offer "Walk around". New versions go in `VERSIONS` / `WINDOWS_VERSIONS` in `build_versions.py`.

@@ -26,35 +26,71 @@
           font-size: 13px; padding: 7px 11px; background: rgba(17,20,14,.8); border-color: var(--line); color: var(--fg); }
   #now { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); left: calc(92px + env(safe-area-inset-left, 0px)); z-index: 5;
          font-size: 12px; color: var(--fg); opacity: .8; text-shadow: 0 1px 0 #000; }
+  #home { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding-block: 28px 40px;
+          padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .maps { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .map { text-align: left; display: flex; flex-direction: column; gap: 10px; padding: 20px 18px; border-radius: 4px;
+         background: var(--panel); border: 1px solid var(--line); color: var(--fg); min-height: 150px; }
+  .map:hover { border-color: var(--accent); }
+  .map .name { font-family: var(--display); font-size: clamp(26px, 5vw, 34px); letter-spacing: .06em; color: var(--accent); }
+  .map .blurb { font-size: 15px; line-height: 1.4; flex: 1; }
+  .map .count { font-size: 13px; color: var(--dim); letter-spacing: .06em; }
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  h2 { font-family: var(--display); font-size: clamp(28px, 6vw, 44px); letter-spacing: .06em; margin: 0; color: var(--accent); }
   [hidden] { display: none !important; }
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime&family=Stardos+Stencil:wght@700&display=swap">
-<div id="menu">
+<div id="home">
   <h1>IA DRANG</h1>
-  <p class="sub">LZ X-Ray, November 1965 &middot; every version of the map, playable as it was</p>
+  <p class="sub">LZ X-Ray, November 1965 &middot; pick a map</p>
+  <div class="maps" id="maps"></div>
+</div>
+<div id="menu" hidden>
+  <div class="top"><button id="toMaps" class="alt" type="button">&larr; Maps</button><h2 id="mapName"></h2></div>
+  <p class="sub" id="mapSub"></p>
   <ol id="list"></ol>
 </div>
 <div id="game" hidden><iframe id="frame" title="Ia Drang" allow="fullscreen; autoplay"></iframe></div>
 <button id="back" hidden type="button">&larr; Menu</button>
 <span id="now" hidden></span>
 <script>
-const VERSIONS = /*VERSIONS*/[];
+const MAPS = /*MAPS*/[];
 const list = document.getElementById('list'), game = document.getElementById('game'), frame = document.getElementById('frame');
-const back = document.getElementById('back'), now = document.getElementById('now'), menu = document.getElementById('menu');
-for (const v of VERSIONS) {
-  const li = document.createElement('li'); if (v.n === VERSIONS.length) li.className = 'latest';
-  li.innerHTML = `<div class="num">VERSION ${v.n}${v.n === VERSIONS.length ? '<span class="tag">LATEST</span>' : ''}</div><div class="title"></div><div class="row"></div>`;
-  li.querySelector('.title').textContent = v.title;
-  const row = li.querySelector('.row');
-  const btn = (label, hash, alt) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (alt) b.className = 'alt';
-    b.onclick = () => launch(v, hash, label); row.appendChild(b); };
-  if (v.play) { btn('With enemies', ''); btn('Without enemies', '#noenemies', true); } else btn('Walk around', '');
-  list.appendChild(li);
+const back = document.getElementById('back'), now = document.getElementById('now'), menu = document.getElementById('menu'), home = document.getElementById('home');
+let current = null;
+// the top menu: one big button per map
+for (const m of MAPS) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'map';
+  b.innerHTML = '<span class="name"></span><span class="blurb"></span><span class="count"></span>';
+  b.querySelector('.name').textContent = m.name.toUpperCase();
+  b.querySelector('.blurb').textContent = m.blurb;
+  b.querySelector('.count').textContent = m.versions.length === 1 ? '1 VERSION' : `${m.versions.length} VERSIONS`;
+  b.onclick = () => openMap(m);
+  document.getElementById('maps').appendChild(b);
 }
+// a map's submenu: its versions, newest marked
+function openMap(m) {
+  current = m; list.textContent = '';
+  document.getElementById('mapName').textContent = m.name.toUpperCase();
+  document.getElementById('mapSub').textContent = m.blurb + ' Every version, playable as it was.';
+  const V = m.versions;
+  for (const v of V) {
+    const li = document.createElement('li'); if (v.n === V.length) li.className = 'latest';
+    li.innerHTML = `<div class="num">VERSION ${v.n}${v.n === V.length ? '<span class="tag">LATEST</span>' : ''}</div><div class="title"></div><div class="row"></div>`;
+    li.querySelector('.title').textContent = v.title;
+    const row = li.querySelector('.row');
+    const btn = (label, hash, alt) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (alt) b.className = 'alt';
+      b.onclick = () => launch(v, hash, label); row.appendChild(b); };
+    if (v.play) { btn('With enemies', ''); btn('Without enemies', '#noenemies', true); } else btn('Walk around', '');
+    list.appendChild(li);
+  }
+  home.hidden = true; menu.hidden = false; scrollTo(0, 0);
+}
+document.getElementById('toMaps').onclick = () => { menu.hidden = true; home.hidden = false; current = null; };
 function launch(v, hash, label) {
-  frame.src = `v${v.n}/index.html${hash}`;
+  frame.src = `${v.dir}/index.html${hash}`;
   menu.hidden = true; game.hidden = false; back.hidden = false; now.hidden = false;
-  now.textContent = `Version ${v.n} - ${label.toLowerCase()}`;
+  now.textContent = `${current.name} v${v.n} - ${label.toLowerCase()}`;
   frame.onload = () => { try { frame.focus(); frame.contentWindow.focus(); } catch (e) {} };
 }
 back.onclick = () => {
