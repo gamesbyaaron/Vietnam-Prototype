@@ -107,6 +107,8 @@ const CONFIG = {
   },
   // melee rusher: sprints straight at you a little faster than you can run (player moveSpeed 8.5)
   rusher: { health: 140, speed: 9.2, reach: 1.5, windup: 0.28, swingInterval: 0.75, damage: [12, 18], painTime: 0.18 },   // 140 hp = 3 hits
+  // rushers start slow and get faster every wave, reaching full speed (9.2) when C opens at wave 11
+  rusherSpeedFor: n => 6.0 + (9.2 - 6.0) * Math.min(1, (n - 1) / 10),   // 6.0, 6.32, 6.64, ... 9.2 from wave 11
   // RPG gunner (from wave 6): stops at range, aims for a second, fires a slow rocket you can sidestep, then shifts sideways (shift = seconds)
   rpg: { health: 190, speed: 3.4, range: 28, holdDist: 14, windup: 1.0, reload: [3.2, 4.4], shift: [1.1, 1.7], rocketSpeed: 15, blast: 2.8, damage: 32, painTime: 0.25 },
   // grenadier (from wave 11): lobs a grenade that lands near you, sits on a red ring, then goes off
@@ -889,7 +891,7 @@ function spawnEnemy(gap, type, depth) {
   m.position.set(x, 0, z); scene.add(m);
   const R = type === 'rusher';
   enemies.push({ id: enemies.length, born: game.t, died: -1, m, t, x, z, gap, type, sheet: V, face: Math.atan2(gap.dx, gap.dz), hp: typeCfg(type).health,
-                 speed: typeCfg(type).speed, state: 'emerge', timer: 0, shots: 0,
+                 speed: R ? CONFIG.rusherSpeedFor(Math.max(1, game.wave)) : typeCfg(type).speed, state: 'emerge', timer: 0, shots: 0,
                  painT: 0, flashT: 0, deadT: 0, animT: Math.random() * 3, lateral: R ? 0 : rand(-6, 6) });
 }
 function inCorridor(e) {                  // still in the trail opening it came out of
