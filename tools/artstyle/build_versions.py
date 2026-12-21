@@ -39,6 +39,7 @@ VERSIONS = [  # (commit, title, has gameplay)
 WINDOWS_VERSIONS = [  # the windows map (artstyle/windows.html): (commit, title, has gameplay)
     ('4392e1f', 'Square clearing with three windows onto wide approaches', True),
     ('115c92d', 'Narrower windows crowded with brush; fixed spawning stuck in the sandbags', True),
+    ('73a3fc5', 'Fix: enemies no longer get stuck behind the Huey (they path round obstacles)', True),
 ]
 MAPS = [  # (id, menu name, blurb, source file, folder prefix, versions)
     ('lane', 'The Lane', 'A long lane through the scrub forest: they come from the tree line ahead and the corners on both flanks.', 'artstyle/iadrang.html', 'v', VERSIONS),
