@@ -110,8 +110,8 @@ const CONFIG = {
   },
   // melee rusher: sprints straight at you a little faster than you can run (player moveSpeed 8.5)
   rusher: { health: 140, speed: 9.2, reach: 1.5, windup: 0.28, swingInterval: 0.75, damage: [12, 18], painTime: 0.18 },   // 140 hp = 3 hits
-  // rushers start slow and get 0.32 m/s faster every wave: 7.0 when B opens, 7.9 when C opens, full speed (9.2) from wave 11
-  rusherSpeedFor: n => 6.0 + (9.2 - 6.0) * Math.min(1, (n - 1) / 10),
+  // rushers start at 5 m/s and get 0.32 m/s faster every wave: 6.0 when B opens, 6.9 when C opens, full speed (9.2) by wave 14
+  rusherSpeedFor: n => Math.min(9.2, 5.0 + 0.32 * (n - 1)),
   // RPG gunner (from wave 4): stops at range, aims for a second, fires a slow rocket you can sidestep, then shifts sideways (shift = seconds)
   rpg: { health: 190, speed: 3.4, range: 28, holdDist: 14, windup: 1.0, reload: [3.2, 4.4], shift: [1.1, 1.7], rocketSpeed: 15, blast: 2.8, damage: 32, painTime: 0.25 },
   // grenadier (from wave 7): lobs a grenade that lands near you, sits on a red ring, then goes off
@@ -311,21 +311,42 @@ function pastEdge(x, z) {                    // how far outside the ground you c
   return p;
 }
 function pastAll(x, z) { return Math.min(pastA(x, z), pastCut(CUT1, x, z), pastB(x, z), pastCut(CUT2, x, z), pastC(x, z)); }   // as if it were all open
-// the creek across B: a dry bed between brush banks, crossed at a fallen log (west) and a ford (east)
-const CREEK = { z: -58, hw: 2.2, log: -12, ford: 13, gap: 1.7 };
+// the creek across B: a dry bed between brush banks, crossed at a fallen log (west), a footbridge (middle) and a ford (east)
+const CREEK = { z: -58, hw: 2.2, log: -12, bridge: 0, ford: 13, gap: 1.7 };
 const HEDGES = [-20, 20], HEDGE = { z0: -130, z1: -92 }, ISLAND = { x: 0, z: -111 };
-const B_NORTH_GAPS = [-3.5, 3], CREEK_GAPS = [CREEK.z - 1, CREEK.z + 1];
+const B_NORTH_GAPS = [-3.5, 3];
+const B_SIDE = { c: -69, gaps: [-71, -67] };                // B's side spawns: in its top corners, facing each other, like the lane's
 const C_WIN = { w: -105, e: -122, n: [-14, 15] };          // C's four windows: west and east walls (z), north wall (x)
 const RING = { x: 27, z: -128 };                            // the old sandbag ring
-function nearOpening(x, z) {               // cliffs break up B's and C's tree lines, but never at an opening
-  if (Math.abs(x) < 9 && (Math.abs(z - EB.s(x)) < 4 || Math.abs(z - EB.n(x)) < 4 || Math.abs(z - EC.s(x)) < 4)) return true;
-  if (Math.abs(z - CREEK.z) < 6 && Math.abs(Math.abs(x) - 26) < 6) return true;
-  if (Math.abs(z - C_WIN.w) < 5 && x < -29) return true;
-  if (Math.abs(z - C_WIN.e) < 5 && x > 29) return true;
-  if (z < -132 && C_WIN.n.some(cx => Math.abs(x - cx) < 5)) return true;
-  return false;
+// Every spawn in B and C is built like the lane's: a short stretch of tree line with the trail openings in it,
+// and cliffs / raised ground on both sides. along: where along its wall; t: distance from the opening's middle.
+const SPAWN_WALLS = [
+  { near: (x, z) => x < -20 && z > -80 && z < -56, t: (x, z) => z - B_SIDE.c },        // B west corner
+  { near: (x, z) => x > 20 && z > -80 && z < -56, t: (x, z) => z - B_SIDE.c },         // B east corner
+  { near: (x, z) => z < -72 && z > -86 && Math.abs(x) < 16, t: (x, z) => x },          // B north (becomes the cut into C)
+  { near: (x, z) => x < -29 && Math.abs(z - C_WIN.w) < 12, t: (x, z) => z - C_WIN.w }, // C's windows
+  { near: (x, z) => x > 29 && Math.abs(z - C_WIN.e) < 12, t: (x, z) => z - C_WIN.e },
+  ...C_WIN.n.map(cx => ({ near: (x, z) => z < -132 && Math.abs(x - cx) < 12, t: (x, z) => x - cx })),
+];
+const SPAWN_HALF = 3.6, SPAWN_CLIFF = 9;      // tree line +-3.6 m about the openings, cliffs out to 9 m either side
+function spawnRock(x, z) {                    // 0 = keep it tree line, 1 = cliff, -1 = no spawn here
+  let r = -1;
+  for (const W of SPAWN_WALLS) {
+    if (!W.near(x, z)) continue;
+    const t = Math.abs(W.t(x, z)), half = W === SPAWN_WALLS[2] ? CUT2.hx + 0.3 : SPAWN_HALF;
+    if (t < half) return 0;
+    if (t < half + SPAWN_CLIFF - SPAWN_HALF) r = 1;
+  }
+  return r;
 }
-function rockBC(x, z) { return nearOpening(x, z) ? 0 : smooth(0.5, 0.6, fbm(x * 0.045 + 13, z * 0.045 + 7)); }
+function nearOpening(x, z) {               // no cliffs where the cut trails come into an area
+  return Math.abs(x) < 9 && (Math.abs(z - EB.s(x)) < 4 || Math.abs(z - EC.s(x)) < 4);
+}
+function rockBC(x, z) {
+  const sr = spawnRock(x, z);
+  if (sr >= 0) return sr;
+  return nearOpening(x, z) ? 0 : smooth(0.5, 0.6, fbm(x * 0.045 + 13, z * 0.045 + 7));
+}
 function heightAt(x, z) {
   const pA = pastA(x, z);
   if (pA < -0.3) return 0;
@@ -413,10 +434,10 @@ function buildGroundBC() {                // B and C's floor, painted at load: d
   };
   if (!SP) buildSpawns();
   const segs = [];                         // trampled tracks: from each opening a little way in, and the ways between the cut trails and the crossings
-  for (const k of ['northB', 'creekW', 'creekE', 'cW', 'cE', 'cN1', 'cN2']) for (const gp of SP[k].gaps) segs.push([gp.x, gp.z, gp.x + gp.dx * 7, gp.z + gp.dz * 7]);
+  for (const k of ['northB', 'bW', 'bE', 'cW', 'cE', 'cN1', 'cN2']) for (const gp of SP[k].gaps) segs.push([gp.x, gp.z, gp.x + gp.dx * 7, gp.z + gp.dz * 7]);
   const way = pts => { for (let i = 0; i < pts.length - 1; i++) segs.push([...pts[i], ...pts[i + 1]]); };
-  way([[0, -39], [-6, -49], [CREEK.log, -55]]); way([[0, -39], [7, -49], [CREEK.ford, -55]]);
-  way([[CREEK.log, -61], [-6, -69], [0, -77]]); way([[CREEK.ford, -61], [7, -69], [0, -77]]);
+  way([[0, -39], [-6, -49], [CREEK.log, -55]]); way([[0, -39], [7, -49], [CREEK.ford, -55]]); way([[0, -39], [0, -55]]);
+  way([[CREEK.log, -61], [-6, -69], [0, -77]]); way([[CREEK.ford, -61], [7, -69], [0, -77]]); way([[0, -61], [-3, -65.5], [-4, -72], [0, -77]]);
   way([[0, -84], [0, -98]]);
   const segDist = (x, z, [ax, az, bx, bz]) => { const vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz))); return Math.hypot(x - ax - vx * t, z - az - vz * t); };
   const c = document.createElement('canvas'); c.width = Wd; c.height = Hd;
@@ -721,9 +742,13 @@ function buildPush(treeLine, tree, bushK, grassK) {
   const ST = 1.7;
   // B: south wall (either side of the first cut trail), side walls with the creek running out through them, north wall
   for (let x = AREA_B.x0 - 1; x <= AREA_B.x1 + 1; x += ST) if (Math.abs(x) > CUT1.hx + 0.4) treeLineP(x, EB.s(x), 0, 1, ST);
-  for (let z = AREA_B.z0; z <= AREA_B.z1; z += ST) {
-    const open = Math.abs(z - CREEK.z) < CREEK.hw + 0.3;
-    treeLineP(EB.w(z), z, -1, 0, ST, open); treeLineP(EB.e(z), z, 1, 0, ST, open);
+  for (let z = AREA_B.z0; z <= AREA_B.z1; z += ST) {             // (the creek runs into the side walls' tree lines)
+    if (Math.abs(z - B_SIDE.c) < SPAWN_HALF + 0.5) continue;
+    treeLineP(EB.w(z), z, -1, 0, ST); treeLineP(EB.e(z), z, 1, 0, ST);
+  }
+  for (let z = B_SIDE.c - SPAWN_HALF; z <= B_SIDE.c + SPAWN_HALF + 0.1; z += 1.2) {   // B's corner spawns: tree line with two openings each
+    const open = B_SIDE.gaps.some(g => Math.abs(z - g) < 0.7);
+    treeLineP(EB.w(z), z, -1, 0, 1.2, open); treeLineP(EB.e(z), z, 1, 0, 1.2, open);
   }
   for (let x = AREA_B.x0 - 1; x <= AREA_B.x1 + 1; x += 1.5) {
     if (Math.abs(x) < CUT2.hx) {                 // the middle of B's north tree line is gate 2 (the same trail openings as the lane's)
@@ -739,13 +764,10 @@ function buildPush(treeLine, tree, bushK, grassK) {
     treeLineP(EC.e(z), z, 1, 0, ST, Math.abs(z - C_WIN.e) < 2.6);
   }
   for (let x = AREA_C.x0 - 1; x <= AREA_C.x1 + 1; x += ST) treeLineP(x, EC.n(x), 0, -1, ST, C_WIN.n.some(cx => Math.abs(x - cx) < 2.6));
-  // rock either side of each of C's windows, so they read as gaps in the wall
-  for (const [x, z, r] of [[EC.w(C_WIN.w - 3.8) - 0.6, C_WIN.w - 3.8, 1.3], [EC.w(C_WIN.w + 3.8) - 0.6, C_WIN.w + 3.8, 1.2], [EC.e(C_WIN.e - 3.8) + 0.6, C_WIN.e - 3.8, 1.2], [EC.e(C_WIN.e + 3.8) + 0.6, C_WIN.e + 3.8, 1.3],
-                           ...C_WIN.n.flatMap(cx => [[cx - 3.8, EC.n(cx - 3.8) - 0.6, 1.2], [cx + 3.8, EC.n(cx + 3.8) - 0.6, 1.3]])]) boulder(x, z, r);
   SPR_MODE = 'P';
   // ---- B: the creek ----
   for (const zb of [CREEK.z - CREEK.hw - 0.45, CREEK.z + CREEK.hw + 0.45]) {
-    const runs = [[AREA_B.x0 - 3, CREEK.log - CREEK.gap], [CREEK.log + CREEK.gap, CREEK.ford - CREEK.gap], [CREEK.ford + CREEK.gap, AREA_B.x1 + 3]];
+    const runs = [[AREA_B.x0 - 3, CREEK.log - CREEK.gap], [CREEK.log + CREEK.gap, CREEK.bridge - CREEK.gap], [CREEK.bridge + CREEK.gap, CREEK.ford - CREEK.gap], [CREEK.ford + CREEK.gap, AREA_B.x1 + 3]];
     for (const [x0, x1] of runs) {
       colliders.low.push([x0, zb - 0.45, x1, zb + 0.45]);
       for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.25) {
@@ -756,12 +778,17 @@ function buildPush(treeLine, tree, bushK, grassK) {
     }
   }
   logMesh(CREEK.log + 0.3, CREEK.z, CREEK.hw * 2 + 2.4, 0.32, Math.PI / 2 + 0.25);               // the fallen log across the bed
+  // the footbridge in the middle: two log stringers and a deck of slats laid across them, flush enough to walk over
+  const bx = CREEK.bridge, blen = CREEK.hw * 2 + 1.6;
+  for (const sx of [-0.75, 0.75]) logMesh(bx + sx, CREEK.z, blen, 0.13, Math.PI / 2);
+  for (let z = CREEK.z - blen / 2 + 0.2; z < CREEK.z + blen / 2; z += 0.42) worldBox(1.9 + (rnd() - 0.5) * 0.2, 0.06, 0.32, 'tex_slats.png', bx + (rnd() - 0.5) * 0.1, 0.17, z, 1, (rnd() - 0.5) * 0.08);
+  for (const sz of [-1, 1]) for (const sx of [-0.95, 0.95]) worldBox(0.14, 0.9, 0.14, 'tex_bark.png', bx + sx, 0, CREEK.z + sz * (blen / 2 - 0.2), 1);   // posts at each end
   for (let k = 0; k < 7; k++) pebble(CREEK.ford - 1 + rnd() * 2, CREEK.z - CREEK.hw + 0.3 + k * 0.65, 0.35 + rnd() * 0.25);   // the ford's stepping stones
-  for (let k = 0; k < 40; k++) { const x = AREA_B.x0 - 12 + rnd() * 76, z = CREEK.z + (rnd() - 0.5) * CREEK.hw * 1.6; if (Math.abs(x - CREEK.ford) > 2.5) pebble(x, z, 0.12 + rnd() * 0.2); }
+  for (let k = 0; k < 40; k++) { const x = AREA_B.x0 - 12 + rnd() * 76, z = CREEK.z + (rnd() - 0.5) * CREEK.hw * 1.6; if (Math.abs(x - CREEK.ford) > 2.5 && Math.abs(x - CREEK.bridge) > 1.6) pebble(x, z, 0.12 + rnd() * 0.2); }
   // the abandoned Huey on the far bank, and cover across both banks
   const wreck = buildHuey(2, -69, 1.32); wreck.rotation.z = 0.13; wreck.position.y = -0.15;
-  for (const [x, z, r, h] of [[-18, -44, 1.1, 2.0], [9, -46.5, 1.0, 1.8], [-15, -69, 1.2, 2.2], [17, -67, 1.0, 1.7], [-3, -48, 0.8, 1.3], [-21, -52, 0.9, 1.5], [21, -51, 0.8, 1.4], [-6, -73, 0.9, 1.6]]) termiteMound(x, z, r, h);
-  const scrub = [[-9, -42.5, 0.75], [22, -73, 0.7], [-23, -72, 0.7], [12, -73.5, 0.65]];
+  for (const [x, z, r, h] of [[-18, -44, 1.1, 2.0], [9, -46.5, 1.0, 1.8], [-8, -71.5, 1.2, 2.2], [16, -51, 1.0, 1.7], [-3, -48, 0.8, 1.3], [-21, -52, 0.9, 1.5], [21, -51, 0.8, 1.4], [-6, -73, 0.9, 1.6]]) termiteMound(x, z, r, h);
+  const scrub = [[-9, -42.5, 0.75], [19, -64.5, 0.7], [-19.5, -64.5, 0.7], [12, -73.5, 0.65]];
   // ---- C: the island, the hedgerows, the sandbag ring ----
   for (const [dx, dz, r, h] of [[-4, -1, 2.0, 3.4], [2, -2.5, 2.4, 4.0], [4.5, 2, 1.8, 2.8], [-1, 3, 1.6, 2.4], [-5.5, 2.5, 1.2, 2.0], [0.5, -5, 1.0, 1.7]]) termiteMound(ISLAND.x + dx, ISLAND.z + dz, r, h);
   addSprite('banyan', ISLAND.x + 0.6, ISLAND.z - 0.4, { scale: 0.85, tint: 0.88 }); colliders.circles.push([ISLAND.x + 0.6, ISLAND.z - 0.4, 1.2]); blobShadow(ISLAND.x, ISLAND.z, 6, 0.4);
@@ -865,8 +892,8 @@ function buildSpawns() {
     west: { area: 0, name: 'west', gaps: SIDE_SPAWN.gaps.map(z => we(westEdge(z), z)) },
     east: { area: 0, name: 'east', gaps: SIDE_SPAWN.gaps.map(z => ea(eastEdge(z), z)) },
     northB: { area: 1, name: 'B north', gaps: B_NORTH_GAPS.map(x => ns(x, EB.n(x))) },
-    creekW: { area: 1, name: 'creek west', gaps: CREEK_GAPS.map(z => we(EB.w(z), z)) },
-    creekE: { area: 1, name: 'creek east', gaps: CREEK_GAPS.map(z => ea(EB.e(z), z)) },
+    bW: { area: 1, name: 'B west', gaps: B_SIDE.gaps.map(z => we(EB.w(z), z)) },
+    bE: { area: 1, name: 'B east', gaps: B_SIDE.gaps.map(z => ea(EB.e(z), z)) },
     cN1: { area: 2, name: 'C north 1', gaps: [-1.5, 1.5].map(d => ns(C_WIN.n[0] + d, EC.n(C_WIN.n[0] + d))) },
     cN2: { area: 2, name: 'C north 2', gaps: [-1.5, 1.5].map(d => ns(C_WIN.n[1] + d, EC.n(C_WIN.n[1] + d))) },
     cW: { area: 2, name: 'C west', gaps: [-1.5, 1.5].map(d => we(EC.w(C_WIN.w + d), C_WIN.w + d)) },
@@ -875,7 +902,7 @@ function buildSpawns() {
   for (const k in SP) SP[k].turn = 0;
   setSpawnPhase(0);
 }
-const SPAWN_PHASES = [['north', 'west', 'east'], ['northB', 'west', 'east', 'creekW', 'creekE'], ['cN1', 'cN2', 'cW', 'cE', 'west', 'east', 'creekW', 'creekE']];
+const SPAWN_PHASES = [['north', 'west', 'east'], ['northB', 'west', 'east', 'bW', 'bE'], ['cN1', 'cN2', 'cW', 'cE', 'west', 'east', 'bW', 'bE']];
 function setSpawnPhase(p) { SPAWNS = SPAWN_PHASES[p].map(k => SP[k]); }
 const typeCfg = t => t === 'rusher' ? CONFIG.rusher : t === 'rpg' ? CONFIG.rpg : t === 'gren' ? CONFIG.gren : CONFIG.enemy;
 const typeSheet = t => t === 'rusher' ? M.rusher : t === 'rpg' ? M.rpg : t === 'gren' ? M.gren : M.vc;
@@ -1381,7 +1408,7 @@ function clearScene() {
 }
 
 /* ---- saving a replay to a file, and loading one back ---- */
-const MAP_ID = 'iadrang-push-v4';             // bump when the map or the replay format changes
+const MAP_ID = 'iadrang-push-v5';             // bump when the map or the replay format changes
 const noteEl = document.getElementById('note'), loadBtn = document.getElementById('load'), loadFile = document.getElementById('loadFile');
 let noteTimer = 0;
 function note(msg, secs) { noteEl.textContent = msg; noteEl.style.display = 'block'; clearTimeout(noteTimer); noteTimer = setTimeout(() => noteEl.style.display = 'none', (secs || 3) * 1000); }
@@ -1628,7 +1655,7 @@ function resetGame() {
   clearScene(); RP.loaded = false; REC.frames = []; REC.booms = []; REC.acc = 0;
   addPickup('health', 2.2, 22.6); addPickup('health', -3.0, 21.5);
   const R = CONFIG.supplyRespawn;
-  addPickup('ammo', 19.6, -45.4, R); addPickup('health', -19, -70.5, R);      // B
+  addPickup('ammo', 19.6, -45.4, R); addPickup('health', -13.5, -46.5, R);     // B
   addPickup('ammo', -30.6, -133.6, R); addPickup('health', RING.x, RING.z - 0.6, R);   // C
   Object.assign(player, { x: 0, z: 13, yaw: 0, hp: CONFIG.maxHealth, ammo: CONFIG.startAmmo, hurtFx: 0, pickupFx: 0 });
   Object.assign(game, { t: 0, wave: 0, toSpawn: 0, breakT: 0, kills: 0, msg: '', msgT: 0 });
