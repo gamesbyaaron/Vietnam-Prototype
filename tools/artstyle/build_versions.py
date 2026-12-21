@@ -9,7 +9,8 @@ OUT_DIR/index.html          the menu (versions_menu.html)
 OUT_DIR/vN/index.html       lane version N (windows map: OUT_DIR/wN/), patched to load shared assets, optional '#noenemies'
 OUT_DIR/vN/manifest.json    that version's art manifest
 OUT_DIR/assets/<hash>.png   every art file, stored once even when versions share it
-OUT_DIR/vendor/three.min.js"""
+OUT_DIR/vendor/three.min.js
+OUT_DIR/pause.js            the pause button every version loads"""
 import hashlib, io, json, os, subprocess, sys, tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -58,6 +59,10 @@ def patch(html, art_map):
     for a, b in reps:
         assert html.count(a) >= 1, a
         html = html.replace(a, b, 1)
+    # the shared pause button: versions from before it existed get it added
+    if '<script src="pause.js"></script>' in html: html = html.replace('<script src="pause.js"></script>', '<script src="../pause.js"></script>', 1)
+    else: html = html.replace('<script src="../vendor/three.min.js"></script>', '<script src="../pause.js"></script>\n<script src="../vendor/three.min.js"></script>', 1)
+    assert '../pause.js' in html
     if 'function updateWaves(dt) {' in html:
         html = html.replace('function updateWaves(dt) {', 'function updateWaves(dt) {\n  if (NO_ENEMIES) return;', 1)
     assert "'art/" not in html
@@ -67,6 +72,7 @@ def main():
     out = sys.argv[1]
     os.makedirs(os.path.join(out, 'assets'), exist_ok=True); os.makedirs(os.path.join(out, 'vendor'), exist_ok=True)
     open(os.path.join(out, 'vendor', 'three.min.js'), 'wb').write(git('show', 'HEAD:artstyle/vendor/three.min.js'))
+    open(os.path.join(out, 'pause.js'), 'wb').write(git('show', 'HEAD:artstyle/pause.js'))
     maps, total = [], 0
     for map_id, map_name, blurb, src, prefix, versions in MAPS:
       menu = []
