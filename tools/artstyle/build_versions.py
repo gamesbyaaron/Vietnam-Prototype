@@ -43,6 +43,7 @@ WINDOWS_VERSIONS = [  # the windows map (artstyle/windows.html): (commit, title,
 ]
 PUSH_VERSIONS = [  # the push mode (artstyle/push.html): (commit, title, has gameplay)
     ('703afbd', 'The lane, then the creek (wave 6) and the old LZ (wave 11), then endless', True),
+    ('e6a5de4', 'Rushers start slow (6 m/s) and speed up each wave to full speed in C', True),
 ]
 MAPS = [  # (id, menu name, blurb, source file, folder prefix, versions)
     ('lane', 'The Lane', 'A long lane through the scrub forest: they come from the tree line ahead and the corners on both flanks.', 'artstyle/iadrang.html', 'v', VERSIONS),
