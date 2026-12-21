@@ -41,9 +41,13 @@ WINDOWS_VERSIONS = [  # the windows map (artstyle/windows.html): (commit, title,
     ('115c92d', 'Narrower windows crowded with brush; fixed spawning stuck in the sandbags', True),
     ('73a3fc5', 'Fix: enemies no longer get stuck behind the Huey (they path round obstacles)', True),
 ]
+PUSH_VERSIONS = [  # the push mode (artstyle/push.html): (commit, title, has gameplay)
+    ('703afbd', 'The lane, then the creek (wave 6) and the old LZ (wave 11), then endless', True),
+]
 MAPS = [  # (id, menu name, blurb, source file, folder prefix, versions)
     ('lane', 'The Lane', 'A long lane through the scrub forest: they come from the tree line ahead and the corners on both flanks.', 'artstyle/iadrang.html', 'v', VERSIONS),
     ('windows', 'Windows', 'A square clearing walled in by forest and cliffs: they come across open ground to three gaps in the walls.', 'artstyle/windows.html', 'w', WINDOWS_VERSIONS),
+    ('push', 'The Push', 'Hold the lane, then air strikes blow the tree line open and you push north into bigger areas with more ways in. After wave 15 it never ends.', 'artstyle/push.html', 'p', PUSH_VERSIONS),
 ]
 
 def git(*a): return subprocess.run(['git', '-C', ROOT, *a], check=True, capture_output=True).stdout
