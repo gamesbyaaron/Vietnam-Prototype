@@ -75,8 +75,8 @@ function buildAK() {
 }
 
 /* ======================= VC rifleman ======================= */
-function buildVC(clothColor) {
-  const cloth = M(clothColor || 0x131316, { map: T.hesFine, roughness: 1 });
+function buildVC(clothColor, plain) {
+  const cloth = M(clothColor || 0x131316, plain ? { roughness: 1 } : { map: T.hesFine, roughness: 1 });   // plain: no (tan) cloth texture, so a grey stays grey
   const skin = M(0x8a5a36, { roughness: 0.6 });
   const straw = M(0xcab77e, { map: T.bamboo, roughness: 0.85 });
   const web = M(0x7f7552, { map: T.hes }), black = M(0x141414);
@@ -360,7 +360,7 @@ function orthoCam(width, height, camY, tilt) {
 
 async function renderEnemy(out) {
   const scene = new TH.Scene(); lights(scene);
-  const V = buildVC(); scene.add(V.root); scene.add(V.dropped);
+  const V = buildVC(0x303236, true); scene.add(V.root); scene.add(V.dropped);   // grey uniform: tells the rifleman apart from the rusher at a glance
   const cam = orthoCam(1.9, 1.9, 0, 0);
   const holder = V.root;
   for (const name of ['idle', 'walk1', 'walk2', 'walk3', 'walk4', 'aim', 'fire', 'pain']) {
@@ -504,6 +504,7 @@ async function renderProps(out) {
 window.renderAll = async function () {
   await loadTextures();
   const out = [];
+  if (window.ONLY_VC) { await renderEnemy(out); return out; }               // just the rifleman
   if (window.ONLY_NEW) { await renderRPGGunner(out); await renderGrenadier(out); return out; }   // just the newest sheets
   await renderEnemy(out);
   await renderRusher(out);

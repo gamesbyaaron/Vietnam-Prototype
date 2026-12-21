@@ -62,10 +62,10 @@
 'use strict';
 /* =====================================================================
    IA DRANG: THE PUSH (LZ X-RAY, NOVEMBER 1965)
-   Starts as the lane (25 x 58 m, waves 1-5). After wave 5 an air strike blasts the
-   north tree line open into the creek (B, 52 x 38 m, waves 6-10, RPG gunners);
-   after wave 10 a second strike opens the old LZ beyond it (C, 70 x 54 m, waves
-   11-15, grenadiers). From wave 16 it never ends. Every area's spawns stay live.
+   Starts as the lane (25 x 58 m, waves 1-3). After wave 3 an air strike blasts the
+   north tree line open into the creek (B, 52 x 38 m, waves 4-6, RPG gunners);
+   after wave 6 a second strike opens the old LZ beyond it (C, 70 x 54 m, waves
+   7-9, grenadiers). From wave 10 it never ends. Every area's spawns stay live.
    Same engine and art as the Highland Clearing test (index.html).
    Daylight retro: Quake-style rock and terrain (real 3D, flat shaded),
    Doom-style sprites for plants, trees, soldiers and pickups, a 255-colour
@@ -87,18 +87,21 @@ const CONFIG = {
   fireInterval: 0.11, damage: 50, spread: 0.008, range: 70,
   maxHealth: 100, startAmmo: 150, maxAmmo: 240,
   healthPickup: 35, healthDropChance: 0.3, resupplyRadius: 2.4, resupplyCooldown: 8,
-  // waves 1-5 in the lane (A), 6-10 in the creek (B), 11-15 in the old LZ (C), then they keep coming
+  // waves 1-3 in the lane (A), 4-6 in the creek (B), 7-9 in the old LZ (C), then they keep coming
   waveSize: n => 16 + 8 * n,                 // 24, 32, 40, 48, 56, 64, ...
-  finalWave: 15,                             // after this it's just survival
+  finalWave: 9, areaWaves: 3,                             // after this it's just survival
   // the mix of each wave (rusher = machete, rifle = AK, rpg = rocket launcher, gren = grenadier)
-  mixFor: n => n === 1 ? { rusher: 2, rifle: 1 } : n <= 5 ? { rusher: 1, rifle: 1 }
-            : n === 6 ? { rusher: 2, rifle: 2, rpg: 1 } : n <= 10 ? { rusher: 1, rifle: 1, rpg: 1 }
-            : n === 11 ? { rusher: 2, rifle: 2, rpg: 2, gren: 1 } : { rusher: 1, rifle: 1, rpg: 1, gren: 1 },
+  // (the first wave of B and of C brings the new enemy in at 2:1 against each of the others)
+  mixFor: n => n === 1 ? { rusher: 2, rifle: 1 } : n <= 3 ? { rusher: 1, rifle: 1 }
+            : n === 4 ? { rusher: 2, rifle: 2, rpg: 1 } : n <= 6 ? { rusher: 1, rifle: 1, rpg: 1 }
+            : n === 7 ? { rusher: 2, rifle: 2, rpg: 2, gren: 1 } : { rusher: 1, rifle: 1, rpg: 1, gren: 1 },
   // enemies come out in bursts that double each time (1, 2, 4, 8, 8, ...), capped at burstMax,
   // and each wave starts at a bigger burst than the last
-  burstStart: [1, 2, 4, 8], burstMax: 8, burstPause: 2, waveBreak: 5, gateBreak: 7,
-  // how many can be alive at once: 14 in the lane, then 4 more every wave to wave 15, then 1 more every wave
-  maxAliveFor: n => n <= 5 ? 14 : n <= 15 ? 14 + 4 * (n - 5) : 54 + (n - 15),
+  burstStart: [1, 2, 4, 8], burstMax: 8, burstPause: 2, gateBreak: 12,             // the break with the air strike: time to move up once the trail is open
+  // the break after each wave: 5 s in the lane, longer once you've pushed on (8 s in B, 10 s in C and after)
+  waveBreakFor: n => n <= 3 ? 5 : n <= 6 ? 8 : 10,
+  // how many can be alive at once: 14 in the lane, then 4 more every wave to wave 9 (38), then 1 more every wave
+  maxAliveFor: n => n <= 3 ? 14 : n <= 9 ? 14 + 4 * (n - 3) : 38 + (n - 9),
   supplyRespawn: 15,                         // the ammo crates and medkits in B and C come back this long after you use them
   enemy: {
     health: 190, radius: 0.35, speed: 3.8,   // 4 hits at 50 damage; speed in m/s
@@ -107,11 +110,11 @@ const CONFIG = {
   },
   // melee rusher: sprints straight at you a little faster than you can run (player moveSpeed 8.5)
   rusher: { health: 140, speed: 9.2, reach: 1.5, windup: 0.28, swingInterval: 0.75, damage: [12, 18], painTime: 0.18 },   // 140 hp = 3 hits
-  // rushers start slow and get faster every wave, reaching full speed (9.2) when C opens at wave 11
-  rusherSpeedFor: n => 6.0 + (9.2 - 6.0) * Math.min(1, (n - 1) / 10),   // 6.0, 6.32, 6.64, ... 9.2 from wave 11
-  // RPG gunner (from wave 6): stops at range, aims for a second, fires a slow rocket you can sidestep, then shifts sideways (shift = seconds)
+  // rushers start slow and get faster every wave, reaching full speed (9.2) when C opens at wave 7
+  rusherSpeedFor: n => 6.0 + (9.2 - 6.0) * Math.min(1, (n - 1) / 6),    // 6.0, 6.53, 7.07, ... 9.2 from wave 7
+  // RPG gunner (from wave 4): stops at range, aims for a second, fires a slow rocket you can sidestep, then shifts sideways (shift = seconds)
   rpg: { health: 190, speed: 3.4, range: 28, holdDist: 14, windup: 1.0, reload: [3.2, 4.4], shift: [1.1, 1.7], rocketSpeed: 15, blast: 2.8, damage: 32, painTime: 0.25 },
-  // grenadier (from wave 11): lobs a grenade that lands near you, sits on a red ring, then goes off
+  // grenadier (from wave 7): lobs a grenade that lands near you, sits on a red ring, then goes off
   gren: { health: 160, speed: 3.6, range: 17, holdDist: 9, windup: 0.6, reload: [3.0, 4.2], shift: [1.0, 1.5], fuse: 1.3, scatter: 1.6, blast: 3.2, damage: 38, painTime: 0.22 },
   replayRate: 20,           // replay snapshots per second
   corpseTime: 4,            // seconds a body lies there before it sinks away
@@ -1378,7 +1381,7 @@ function clearScene() {
 }
 
 /* ---- saving a replay to a file, and loading one back ---- */
-const MAP_ID = 'iadrang-push-v1';             // bump when the map or the replay format changes
+const MAP_ID = 'iadrang-push-v3';             // bump when the map or the replay format changes
 const noteEl = document.getElementById('note'), loadBtn = document.getElementById('load'), loadFile = document.getElementById('loadFile');
 let noteTimer = 0;
 function note(msg, secs) { noteEl.textContent = msg; noteEl.style.display = 'block'; clearTimeout(noteTimer); noteTimer = setTimeout(() => noteEl.style.display = 'none', (secs || 3) * 1000); }
@@ -1567,9 +1570,9 @@ function updateWaves(dt) {
   }
   if (enemies.some(e => e.state !== 'dead')) return;
   if (game.breakT <= 0) {
-    const gi = game.wave === 5 ? 0 : game.wave === 10 ? 1 : -1;   // after waves 5 and 10 the next tree line gets blown open
+    const gi = game.wave === CONFIG.areaWaves ? 0 : game.wave === 2 * CONFIG.areaWaves ? 1 : -1;   // after waves 3 and 6 the next tree line gets blown open
     if (gi >= 0 && !GATES[gi]) { game.breakT = CONFIG.gateBreak; startBarrage(gi); }
-    else { game.breakT = CONFIG.waveBreak; game.msg = 'WAVE ' + game.wave + ' CLEARED'; game.msgT = 2; }
+    else { game.breakT = CONFIG.waveBreakFor(game.wave); game.msg = 'WAVE ' + game.wave + ' CLEARED'; game.msgT = 2; }
   }
   game.breakT -= dt;
   if (game.breakT <= 0) startWave(game.wave + 1);
@@ -1785,11 +1788,11 @@ function drawHud(dt) {
     if (game.state === 'title') {
       hudText('IA DRANG', W / 2, 90, 34, '#e8e0c0', 'center');
       hudText('THE PUSH  -  LZ X-RAY, 14 NOVEMBER 1965', W / 2, 110, 11, '#c8c0a0', 'center');
-      hudText('Hold the lane for five waves. Then air support blasts the trail open: push north.', W / 2, 138, 10, '#ddd', 'center');
+      hudText('Hold the lane for three waves. Then air support blasts the trail open: push north.', W / 2, 138, 10, '#ddd', 'center');
       hudText('Your rifle fires on its own when the reticle is on an enemy.', W / 2, 152, 10, '#ddd', 'center');
-      hudText('RPGs from wave 6: sidestep the rocket.  Grenades from wave 11: get off the red ring.', W / 2, 166, 10, '#ddd', 'center');
+      hudText('RPGs from wave 4: sidestep the rocket.  Grenades from wave 7: get off the red ring.', W / 2, 166, 10, '#ddd', 'center');
       hudText('Every spawn stays live. Crates and medkits up north come back after 15 seconds.', W / 2, 180, 10, '#ddd', 'center');
-      hudText('After wave 15 they keep coming: see how long you last.', W / 2, 194, 10, '#ddd', 'center');
+      hudText('After wave 9 they keep coming: see how long you last.', W / 2, 194, 10, '#ddd', 'center');
       if ((performance.now() / 500 | 0) % 2) hudText(tap + ' TO START', W / 2, 222, 14, '#fff', 'center');
     } else if (game.state === 'dead') {
       hudText('KILLED IN ACTION', W / 2, 112, 28, '#ff5a40', 'center');
