@@ -296,7 +296,7 @@ function heightAt(x, z) {
 }
 const FLOOR = { x0: -48, x1: 48, z0: -48, z1: 18 };              // the painted ground covers this
 const HUEY = { x: 2.8, z: 5.6, ry: -Math.PI / 2 };               // side-on along the back of the clearing, nose east
-const RESUPPLY = { x: -1.5, z: 3.5 };                            // the crate stack by the Huey
+const RESUPPLY = { x: -0.7, z: 4.2 };                            // the crate stack, flush against the Huey's tail boom (no gap to get wedged in)
 function buildTerrain() {
   const S = 1.25, R = 135, N = Math.round(R * 2 / S);
   const top = [], topUv = [], side = [], sideUv = [];
@@ -508,7 +508,7 @@ function termiteMound(x, z, r, h) {
 }
 
 /* ---- sandbags: waist-high fighting positions. They stop movement but not sight or shots ---- */
-const SANDBAGS = [[-8.6, 0.4, -5.6, 1.2], [5.6, 0.4, 8.6, 1.2], [-9.4, 0.4, -8.6, 2.8], [8.6, 0.4, 9.4, 2.8], [-0.6, 1.6, 2.4, 2.4]];   // x0, z0, x1, z1
+const SANDBAGS = [[-8.6, 0.4, -5.6, 1.2], [5.6, 0.4, 8.6, 1.2], [-9.4, 0.4, -8.6, 2.8], [8.6, 0.4, 9.4, 2.8]];   // x0, z0, x1, z1
 function sandbagWall(x0, z0, x1, z1, h) {
   const w = x1 - x0, d = z1 - z0, hh = (h || 0.9) / 2;
   worldBox(w, hh, d, 'tex_sandbag.png', (x0 + x1) / 2, 0, (z0 + z1) / 2, 1.2);
@@ -680,7 +680,65 @@ function clearLine(x0, z0, x1, z1) {
   }
   return true;
 }
+/* ---- a walk map: when the straight way to you is blocked, enemies follow the shortest path round instead ---- */
+const NAV = { x0: -52, z0: -52, s: 0.5, w: 208, h: 144, walk: null, dist: null, t: 0 };
+function buildNav() {
+  const N = NAV, r = CONFIG.enemy.radius + 0.05, hit = (x, z) => {
+    for (const [cx, cz, cr] of colliders.circles) if ((x - cx) ** 2 + (z - cz) ** 2 < (cr + r) ** 2) return true;
+    for (const [x0, z0, x1, z1] of colliders.boxes.concat(colliders.low)) if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true;
+    return false;
+  };
+  N.walk = new Uint8Array(N.w * N.h); N.dist = new Int32Array(N.w * N.h);
+  for (let j = 0; j < N.h; j++) for (let i = 0; i < N.w; i++) {
+    const x = N.x0 + (i + 0.5) * N.s, z = N.z0 + (j + 0.5) * N.s;
+    N.walk[j * N.w + i] = pastEdge(x, z) < 0.15 - r && !hit(x, z) ? 1 : 0;
+  }
+  N.queue = new Int32Array(N.w * N.h);
+}
+const navCell = (x, z) => { const i = Math.floor((x - NAV.x0) / NAV.s), j = Math.floor((z - NAV.z0) / NAV.s); return i < 0 || j < 0 || i >= NAV.w || j >= NAV.h ? -1 : j * NAV.w + i; };
+function updateNav(dt) {                   // steps from every walkable cell to the player, refreshed a few times a second
+  NAV.t -= dt; if (NAV.t > 0 || !NAV.walk) return; NAV.t = 0.25;
+  const { w, h, walk, dist, queue } = NAV; dist.fill(-1);
+  let head = 0, tail = 0;
+  const c0 = navCell(player.x, player.z); if (c0 < 0) return;
+  const i0 = c0 % w, j0 = (c0 / w) | 0;
+  for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {   // start from the cells round the player (they may be inside a collider's margin)
+    const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= w || j >= h) continue;
+    const c = j * w + i; if (walk[c] && dist[c] < 0) { dist[c] = Math.abs(di) + Math.abs(dj) > 2 ? 1 : 0; queue[tail++] = c; }
+  }
+  while (head < tail) {
+    const c = queue[head++], i = c % w, j = (c / w) | 0, d = dist[c] + 1;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+      const n = jj * w + ii; if (!walk[n] || dist[n] >= 0) continue;
+      if (di && dj && (!walk[j * w + ii] || !walk[jj * w + i])) continue;   // no cutting corners
+      dist[n] = d; queue[tail++] = n;
+    }
+  }
+}
+function navStep(e) {                      // the direction of the next cell along the shortest path, or null
+  const c = navCell(e.x, e.z); if (c < 0 || NAV.dist[c] < 0) return null;
+  const w = NAV.w, i = c % w, j = (c / w) | 0;
+  let best = NAV.dist[c], bi = -1, bj = -1;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const ii = i + di, jj = j + dj, n = jj * w + ii, d = NAV.dist[n];
+    if ((di || dj) && ii >= 0 && jj >= 0 && ii < w && jj < NAV.h && d >= 0 && d < best && !(di && dj && (!NAV.walk[j * w + ii] || !NAV.walk[jj * w + i]))) { best = d; bi = ii; bj = jj; }
+  }
+  if (bi < 0) return null;
+  return [NAV.x0 + (bi + 0.5) * NAV.s - e.x, NAV.z0 + (bj + 0.5) * NAV.s - e.z];
+}
+function walkable(x0, z0, x1, z1) {        // a straight walk with nothing in the way (on the walk map)
+  const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.4);
+  for (let k = 1; k < n; k++) { const c = navCell(x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n); if (c < 0 || !NAV.walk[c]) return false; }
+  return true;
+}
 function moveEnemy(e, dx, dz, dt) {
+  // heading for you but something's in the way: take the shortest path round it
+  if (NAV.walk && Math.hypot(e.x + dx - player.x, e.z + dz - player.z) < 6.5 && !walkable(e.x, e.z, e.x + dx, e.z + dz)) {
+    const st = navStep(e);
+    if (st) { dx = st[0]; dz = st[1]; e.detourT = 0; }
+  }
   // the windows: out on an approach and heading for something in the clearing, make for the gap first
   const w = e.gap && e.gap.win;
   if (w && pastBox(e.x + dx, e.z + dz) < 0) {
@@ -694,7 +752,11 @@ function moveEnemy(e, dx, dz, dt) {
   e.stuckT = (e.stuckT || 0) + dt;
   if (e.stuckT > 1.2) {
     const moved = Math.hypot(e.x - (e.lastX ?? e.x), e.z - (e.lastZ ?? e.z));
-    if (moved < 0.4) { e.detourT = 0.9; e.detour = (Math.random() < 0.5 ? -1 : 1) * rand(1.6, 2.6); }
+    if (moved < 0.4) {                 // still stuck: each try goes the other way round, and for longer
+      e.stuckN = (e.stuckN || 0) + 1;
+      const sign = e.stuckN === 1 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(e.detour || 1);
+      e.detourT = Math.min(3.5, 0.9 + 0.7 * (e.stuckN - 1)); e.detour = sign * rand(1.6, 2.6);
+    } else e.stuckN = 0;
     e.stuckT = 0; e.lastX = e.x; e.lastZ = e.z;
   }
   if (e.detourT > 0) {
@@ -1428,7 +1490,7 @@ function frame(now) {
   document.getElementById('rotate').style.display = portrait ? 'flex' : 'none';
   if (!ready || portrait) return;
   game.t += dt;
-  if (game.state === 'play') { updatePlayer(dt); updateEnemies(dt); updateProjectiles(dt); updatePickups(dt); updateWaves(dt); recordFrame(dt); }
+  if (game.state === 'play') { updatePlayer(dt); updateNav(dt); updateEnemies(dt); updateProjectiles(dt); updatePickups(dt); updateWaves(dt); recordFrame(dt); }
   else if (game.state === 'replay') { input.look = 0; updateReplay(dt); }
   else { input.look = 0; camera.position.set(player.x, CONFIG.eye, player.z); camera.rotation.set(0, player.yaw, 0); for (const e of enemies) if (e.state === 'dead') e.deadT += dt; }
   const t = (now - t0) / 1000;
@@ -1457,7 +1519,7 @@ async function start() {
   buildPost(buildLut(M.palette));
   scene.add(new THREE.HemisphereLight(CONFIG.sky, CONFIG.groundBounce, CONFIG.hemiIntensity));
   const sun = new THREE.DirectionalLight(CONFIG.sun, CONFIG.sunIntensity); sun.position.set(40, 60, 25); scene.add(sun);
-  buildSky(); buildTerrain(); buildGround(); buildLZ(); initFx();
+  buildSky(); buildTerrain(); buildGround(); buildLZ(); buildNav(); initFx();
   // posed riflemen coming down out of the draw (south is face 0)
   ready = true;
 }
