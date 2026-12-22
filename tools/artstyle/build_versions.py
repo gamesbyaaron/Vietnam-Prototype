@@ -48,6 +48,7 @@ PUSH_VERSIONS = [  # the push mode (artstyle/push.html): (commit, title, has gam
     ('ffe73ec', '12 alive at most, each spawn sends only its area\'s enemies, rushers speed up slower', True),
     ('54aba8f', 'Centre footbridge over the creek, B side spawns in its top corners, cliff-framed spawns, rushers start at 5', True),
     ('f702594', 'Five creek crossings: trails at both walls, tree line over the outer creek', True),
+    ('90e838c', 'Side-on Huey with room to loop round it, no wreck in B, wider creek crossings', True),
 ]
 MAPS = [  # (id, menu name, blurb, source file, folder prefix, versions)
     ('lane', 'The Lane', 'A long lane through the scrub forest: they come from the tree line ahead and the corners on both flanks.', 'artstyle/iadrang.html', 'v', VERSIONS),
