@@ -301,7 +301,18 @@ const CUT1 = { hx: 5.5, z0: -40, z1: -29 }, CUT2 = { hx: 5.5, z0: -85, z1: -76 }
 function edgesOf(A, sd) { return { w: z => A.x0 + wob(z, sd), e: z => A.x1 + wob(z, sd + 1), n: x => A.z0 + wob(x, sd + 2), s: x => A.z1 + wob(x, sd + 3) }; }
 const EB = edgesOf(AREA_B, 51), EC = edgesOf(AREA_C, 61);
 const pastBox = (E, x, z) => Math.max(E.w(z) - x, x - E.e(z), E.n(x) - z, z - E.s(x));
-const pastB = (x, z) => pastBox(EB, x, z), pastC = (x, z) => pastBox(EC, x, z);
+// B's creek, west to east: a trail hard against the west wall, a block of tree line over the creek, the log,
+// low brush, the footbridge, low brush, the ford, another block of tree line, a trail against the east wall
+const CREEK = { z: -58, hw: 2.2, log: -8, bridge: 0, ford: 8, gap: 1.7 };
+const CREEK_TREES = (() => {
+  let w = -99, e = 99;                         // the walls' furthest bulge over the trails' length
+  for (let z = CREEK.z - 6; z <= CREEK.z + 6; z += 0.25) { w = Math.max(w, EB.w(z)); e = Math.min(e, EB.e(z)); }
+  const T = 3.2, D = 5.5;                       // trail width, half the depth of a tree block
+  return { trailW: w + T / 2, trailE: e - T / 2,
+           blocks: [{ x0: w + T, x1: -10, z0: CREEK.z - D, z1: CREEK.z + D }, { x0: 10, x1: e - T, z0: CREEK.z - D, z1: CREEK.z + D }] };
+})();
+const inTrees = (x, z) => { let d = -99; for (const B of CREEK_TREES.blocks) d = Math.max(d, Math.min(x - B.x0, B.x1 - x, z - B.z0, B.z1 - z)); return d; };   // > 0 inside a block
+const pastB = (x, z) => Math.max(pastBox(EB, x, z), inTrees(x, z)), pastC = (x, z) => pastBox(EC, x, z);
 const pastCut = (K, x, z) => Math.max(Math.abs(x) - K.hx, K.z0 - z, z - K.z1);
 const GATES = [false, false];                // the two cut trails: shut until their air strike
 function pastEdge(x, z) {                    // how far outside the ground you can walk on right now (negative = inside)
@@ -311,8 +322,6 @@ function pastEdge(x, z) {                    // how far outside the ground you c
   return p;
 }
 function pastAll(x, z) { return Math.min(pastA(x, z), pastCut(CUT1, x, z), pastB(x, z), pastCut(CUT2, x, z), pastC(x, z)); }   // as if it were all open
-// the creek across B: a dry bed between brush banks, crossed at a fallen log (west), a footbridge (middle) and a ford (east)
-const CREEK = { z: -58, hw: 2.2, log: -12, bridge: 0, ford: 13, gap: 1.7 };
 const HEDGES = [-20, 20], HEDGE = { z0: -130, z1: -92 }, ISLAND = { x: 0, z: -111 };
 const B_NORTH_GAPS = [-3.5, 3];
 const B_SIDE = { c: -69, gaps: [-71, -67] };                // B's side spawns: in its top corners, facing each other, like the lane's
@@ -339,7 +348,8 @@ function spawnRock(x, z) {                    // 0 = keep it tree line, 1 = clif
   }
   return r;
 }
-function nearOpening(x, z) {               // no cliffs where the cut trails come into an area
+function nearOpening(x, z) {               // no cliffs where the cut trails come into an area, nor in the creek's tree blocks
+  if (Math.abs(z - CREEK.z) < 7 && Math.abs(x) < 24) return true;
   return Math.abs(x) < 9 && (Math.abs(z - EB.s(x)) < 4 || Math.abs(z - EC.s(x)) < 4);
 }
 function rockBC(x, z) {
@@ -438,6 +448,7 @@ function buildGroundBC() {                // B and C's floor, painted at load: d
   const way = pts => { for (let i = 0; i < pts.length - 1; i++) segs.push([...pts[i], ...pts[i + 1]]); };
   way([[0, -39], [-6, -49], [CREEK.log, -55]]); way([[0, -39], [7, -49], [CREEK.ford, -55]]); way([[0, -39], [0, -55]]);
   way([[CREEK.log, -61], [-6, -69], [0, -77]]); way([[CREEK.ford, -61], [7, -69], [0, -77]]); way([[0, -61], [-3, -65.5], [-4, -72], [0, -77]]);
+  for (const tx of [CREEK_TREES.trailW, CREEK_TREES.trailE]) way([[tx, -67], [tx, -49]]);
   way([[0, -84], [0, -98]]);
   const segDist = (x, z, [ax, az, bx, bz]) => { const vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz))); return Math.hypot(x - ax - vx * t, z - az - vz * t); };
   const c = document.createElement('canvas'); c.width = Wd; c.height = Hd;
@@ -767,7 +778,7 @@ function buildPush(treeLine, tree, bushK, grassK) {
   SPR_MODE = 'P';
   // ---- B: the creek ----
   for (const zb of [CREEK.z - CREEK.hw - 0.45, CREEK.z + CREEK.hw + 0.45]) {
-    const runs = [[AREA_B.x0 - 3, CREEK.log - CREEK.gap], [CREEK.log + CREEK.gap, CREEK.bridge - CREEK.gap], [CREEK.bridge + CREEK.gap, CREEK.ford - CREEK.gap], [CREEK.ford + CREEK.gap, AREA_B.x1 + 3]];
+    const runs = [[CREEK_TREES.blocks[0].x1 - 0.3, CREEK.log - CREEK.gap], [CREEK.log + CREEK.gap, CREEK.bridge - CREEK.gap], [CREEK.bridge + CREEK.gap, CREEK.ford - CREEK.gap], [CREEK.ford + CREEK.gap, CREEK_TREES.blocks[1].x0 + 0.3]];
     for (const [x0, x1] of runs) {
       colliders.low.push([x0, zb - 0.45, x1, zb + 0.45]);
       for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.25) {
@@ -783,11 +794,26 @@ function buildPush(treeLine, tree, bushK, grassK) {
   for (const sx of [-0.75, 0.75]) logMesh(bx + sx, CREEK.z, blen, 0.13, Math.PI / 2);
   for (let z = CREEK.z - blen / 2 + 0.2; z < CREEK.z + blen / 2; z += 0.42) worldBox(1.9 + (rnd() - 0.5) * 0.2, 0.06, 0.32, 'tex_slats.png', bx + (rnd() - 0.5) * 0.1, 0.17, z, 1, (rnd() - 0.5) * 0.08);
   for (const sz of [-1, 1]) for (const sx of [-0.95, 0.95]) worldBox(0.14, 0.9, 0.14, 'tex_bark.png', bx + sx, 0, CREEK.z + sz * (blen / 2 - 0.2), 1);   // posts at each end
+  // the tree blocks over the outer creek: a tree line along each face, facing in, so it's solid from every side
+  for (const B of CREEK_TREES.blocks) {
+    for (let x = B.x0 + 0.6; x <= B.x1 - 0.5; x += 1.6) { treeLineP(x, B.z1, 0, -1, 1.6); treeLineP(x, B.z0, 0, 1, 1.6); }
+    const trailSide = B.x0 < 0 ? B.x0 : B.x1, sgn = B.x0 < 0 ? 1 : -1, inner = B.x0 < 0 ? B.x1 : B.x0;
+    for (let z = B.z0 + 1.2; z <= B.z1 - 1.1; z += 1.6) {
+      treeLineP(inner, z, -sgn, 0, 1.6);
+      // the face along the trail: trunks and dark brush set back a little, so the trail reads as a clear way through
+      put(tree(), trailSide + sgn * (1.0 + rnd() * 0.5), z + (rnd() - 0.5) * 1.2, { scale: 0.85 + rnd() * 0.3, tint: 0.82 });
+      put('bush2', trailSide + sgn * 1.8, z + (rnd() - 0.5) * 1.2, { scale: 1.1, tint: 0.6 });
+      put(tree(), trailSide + sgn * (3 + rnd() * 2), z + (rnd() - 0.5) * 1.2, { scale: 1.0 + rnd() * 0.4, tint: 0.62 });
+    }
+  }
+  // the two trails against the walls: stepping stones in the west, planks in the east
+  for (let k = 0; k < 6; k++) pebble(CREEK_TREES.trailW + (k % 2 ? 0.35 : -0.35), CREEK.z - CREEK.hw + 0.4 + k * 0.75, 0.4 + rnd() * 0.15);
+  for (const dz of [-1.2, 0, 1.2]) worldBox(2.2, 0.07, 1.0, 'tex_slats.png', CREEK_TREES.trailE + (rnd() - 0.5) * 0.15, 0.04, CREEK.z + dz, 1, (rnd() - 0.5) * 0.15);
   for (let k = 0; k < 7; k++) pebble(CREEK.ford - 1 + rnd() * 2, CREEK.z - CREEK.hw + 0.3 + k * 0.65, 0.35 + rnd() * 0.25);   // the ford's stepping stones
   for (let k = 0; k < 40; k++) { const x = AREA_B.x0 - 12 + rnd() * 76, z = CREEK.z + (rnd() - 0.5) * CREEK.hw * 1.6; if (Math.abs(x - CREEK.ford) > 2.5 && Math.abs(x - CREEK.bridge) > 1.6) pebble(x, z, 0.12 + rnd() * 0.2); }
   // the abandoned Huey on the far bank, and cover across both banks
   const wreck = buildHuey(2, -69, 1.32); wreck.rotation.z = 0.13; wreck.position.y = -0.15;
-  for (const [x, z, r, h] of [[-18, -44, 1.1, 2.0], [9, -46.5, 1.0, 1.8], [-8, -71.5, 1.2, 2.2], [16, -51, 1.0, 1.7], [-3, -48, 0.8, 1.3], [-21, -52, 0.9, 1.5], [21, -51, 0.8, 1.4], [-6, -73, 0.9, 1.6]]) termiteMound(x, z, r, h);
+  for (const [x, z, r, h] of [[-18, -44, 1.1, 2.0], [9, -46.5, 1.0, 1.8], [-8, -71.5, 1.2, 2.2], [14, -48.5, 1.0, 1.7], [-3, -48, 0.8, 1.3], [-18, -47.5, 0.9, 1.5], [18.5, -49.5, 0.8, 1.4], [-6, -73, 0.9, 1.6]]) termiteMound(x, z, r, h);
   const scrub = [[-9, -42.5, 0.75], [19, -64.5, 0.7], [-19.5, -64.5, 0.7], [12, -73.5, 0.65]];
   // ---- C: the island, the hedgerows, the sandbag ring ----
   for (const [dx, dz, r, h] of [[-4, -1, 2.0, 3.4], [2, -2.5, 2.4, 4.0], [4.5, 2, 1.8, 2.8], [-1, 3, 1.6, 2.4], [-5.5, 2.5, 1.2, 2.0], [0.5, -5, 1.0, 1.7]]) termiteMound(ISLAND.x + dx, ISLAND.z + dz, r, h);
@@ -815,7 +841,7 @@ function buildPush(treeLine, tree, bushK, grassK) {
     colliders.boxes.push([cx - 0.6, cz - 0.6, cx + 1.6, cz + 0.7]);
   }
   // ---- grass: bands along the walls, a few patches, tufts everywhere ----
-  const keepClear = (x, z) => Math.abs(z - CREEK.z) < CREEK.hw + 1.2 || Math.hypot(x - ISLAND.x, z - ISLAND.z) < 8.5 || Math.hypot(x - R.x, z - R.z) < 5
+  const keepClear = (x, z) => Math.abs(z - CREEK.z) < CREEK.hw + 1.2 || Math.abs(z - CREEK.z) < 10 && Math.min(Math.abs(x - CREEK_TREES.trailW), Math.abs(x - CREEK_TREES.trailE)) < 2 || Math.hypot(x - ISLAND.x, z - ISLAND.z) < 8.5 || Math.hypot(x - R.x, z - R.z) < 5
     || Math.abs(Math.abs(x) - 20) < 1.2 && z > HEDGE.z0 - 1 && z < HEDGE.z1 + 1
     || Object.values(SP).some(sp => sp.gaps.some(g => Math.hypot(x - g.x, z - g.z) < 3.2)) || Math.abs(x) < CUT1.hx + 1 && (Math.abs(z - EB.s(x)) < 3 || Math.abs(z - EB.n(x)) < 3 || Math.abs(z - EC.s(x)) < 3);
   const inArea = (x, z) => Math.min(pastB(x, z), pastC(x, z)) < -0.3;
@@ -1408,7 +1434,7 @@ function clearScene() {
 }
 
 /* ---- saving a replay to a file, and loading one back ---- */
-const MAP_ID = 'iadrang-push-v5';             // bump when the map or the replay format changes
+const MAP_ID = 'iadrang-push-v6';             // bump when the map or the replay format changes
 const noteEl = document.getElementById('note'), loadBtn = document.getElementById('load'), loadFile = document.getElementById('loadFile');
 let noteTimer = 0;
 function note(msg, secs) { noteEl.textContent = msg; noteEl.style.display = 'block'; clearTimeout(noteTimer); noteTimer = setTimeout(() => noteEl.style.display = 'none', (secs || 3) * 1000); }
@@ -1890,7 +1916,7 @@ async function start() {
   // posed riflemen coming down out of the draw (south is face 0)
   ready = true;
 }
-window.G = { player, camera, scene, CONFIG, enemies, game, resetGame, spawnEnemy, GATES, openGate, startWave, NAV, pickups, colliders, pastEdge, heightAt, get SPAWNS_ALL() { return SP; }, projectiles, REC, RP, startReplay, replayAction, stopReplay, loadReplay, replayJSON, MAP_ID, blocked: (x, z) => blocked(x, z), get SPAWNS() { return SPAWNS; }, get ready() { return ready; } };
+window.G = { player, camera, scene, CONFIG, enemies, game, resetGame, spawnEnemy, GATES, openGate, startWave, NAV, pickups, colliders, pastEdge, heightAt, CREEK_TREES, get SPAWNS_ALL() { return SP; }, projectiles, REC, RP, startReplay, replayAction, stopReplay, loadReplay, replayJSON, MAP_ID, blocked: (x, z) => blocked(x, z), get SPAWNS() { return SPAWNS; }, get ready() { return ready; } };
 requestAnimationFrame(frame);
 start().catch(e => { console.error(e); hctx.fillStyle = '#000'; hctx.fillRect(0, 0, W, H); hudText('Art failed to load: ' + e.message, W / 2, H / 2, 11, '#ff6050', 'center'); hudText('Open through a web server', W / 2, H / 2 + 16, 10, '#ccc', 'center'); });
 </script>
